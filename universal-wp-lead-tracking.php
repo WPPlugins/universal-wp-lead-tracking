@@ -2,7 +2,7 @@
 /*
 	Plugin Name: Universal WP Lead Tracking
 	Description: Adds tracking info to outgoing emails from contact forms by using the [tracking-info] shortcode. The tracking info includes the Form Page URL, Original Referrer, Landing Page, User IP, Browser. Compatible with Contact Form 7, Gravity Forms, Ninja Forms, and Elementor PRO forms! 
-	Version: 1.0.2
+	Version: 1.0.3.1
 	Author: Inbound Horizons
 	Author URI: https://www.inboundhorizons.com/
 	Requires at least: 3.3
@@ -17,11 +17,6 @@
 	$UWPLT_SHORTCODE = 'tracking-info';
 
 
-
-
-	
-	
-	
 	
 	class UWPLT {	// Universal WP Lead Tracking
 		
@@ -69,6 +64,10 @@
 		}
 		
 		private function BackendHTML() {
+			global $UWPLT_COOKIE;
+		
+		
+		
 			
 			$uwplt_ga = get_option('uwplt_ga', false);
 			$uwplt_gtag = get_option('uwplt_gtag', false);
@@ -80,7 +79,108 @@
 			// ga("send", "event", "Contact Form", "submit");
 			// gtag("event", "submit", {"event_category": "Contact Form"});
 			
+			
+			$img_src = plugin_dir_url(__FILE__).'assets/UWPLT-Plugin-Internal-Header.jpg';
+			$plugin_data = get_plugin_data(__FILE__);
+			
+			$plugin_version = $plugin_data['Version'];
+			
+			
+			
+			
+			
+			
+			// For the demo HTML
+			
+				$original_referrer = '';
+				$landing_page = '';
+				$contact_form_page_url = '';
+				$user_IP = '';
+				$user_country = '';
+				$proxy_server_IP = '';
+				$proxy_country = '';
+				$browser = '';
+			
+				if (isset($_COOKIE[$UWPLT_COOKIE])) {	// If the session cookie is set...
+				
+					$session_key = sanitize_text_field($_COOKIE[$UWPLT_COOKIE]);	// Sanitize the cookie before using it
+					$session_record = UWPLT_GetSessionRecord($session_key);
+					
+					if (is_array($session_record) && (isset($session_record['session_value']))) {	// If the record was actually set...
+						
+						$session = unserialize($session_record['session_value']);
+						
+						if (isset($session['OriginalRef']) && ($session['OriginalRef'] !== '')) {
+							$original_referrer = sanitize_text_field($session['OriginalRef']);
+						}
+						
+						if (isset($session['LandingPage']) && ($session['LandingPage'] !== '')) {
+							$landing_page = sanitize_text_field($session['LandingPage']);
+						}
+					}
+					
+				}
+		
+				if (isset($_SERVER["HTTP_REFERER"]) && ($_SERVER['HTTP_REFERER'] !== '')) {
+					$contact_form_page_url = sanitize_text_field($_SERVER["HTTP_REFERER"]);
+				}
+				
+				if (isset($_SERVER["REMOTE_ADDR"]) && ($_SERVER['REMOTE_ADDR'] !== '')) {
+					$user_IP = sanitize_text_field($_SERVER["REMOTE_ADDR"]);
+				}
+		
+				if (isset($_SERVER["HTTP_X_FORWARDED_FOR"]) && ($_SERVER['HTTP_X_FORWARDED_FOR'] !== '')) {
+					$proxy_server_IP = sanitize_text_field($_SERVER["HTTP_X_FORWARDED_FOR"]);
+				}
+
+				if (isset($_SERVER["HTTP_USER_AGENT"]) && ($_SERVER['HTTP_USER_AGENT'] !== '')) {
+					$browser = sanitize_text_field($_SERVER["HTTP_USER_AGENT"]);
+				}
+		
+				$user_ip_data = $this->GetIPData($user_IP);
+				$user_country = $user_ip_data['country_name'];
+				
+				if ($user_IP === $proxy_server_IP) {
+					$proxy_country = $user_country;
+				}
+				else {
+					$proxy_ip_data = $this->GetIPData($proxy_server_IP);
+					$proxy_country = $proxy_ip_data['country_name'];
+				}
+			
+		
+			//<li>
+			//	<b>User Country/City:</b> Includes general country and city location for the user.
+			//</li>
+
 			echo '
+				<div style="text-align:center;">
+					<div class="panel" style="margin:0px;">
+						<img alt="Universal WP Lead Tracking" src="'.esc_url($img_src).'" />
+					</div>
+					<div class="wrap panel panel-margin">
+						<div class="panel-body">
+							<span style="float:left;">
+								<b>Version:</b> '.esc_html($plugin_version).'
+							</span>
+							
+							<span>
+								<b>Developed By: </b>
+								<a href="https://www.inboundhorizons.com/" target="_blank">
+									Inbound Horizons
+								</a>
+							</span>
+							
+							<span style="float:right;">
+								<a href="https://www.inboundhorizons.com/wordpress-plugin-feedback/" target="_blank">
+									Get Support
+								</a>
+							</span>
+							
+						</div>
+					</div>
+				</div>
+				
 				
 				<div class="wrap">			
 					<h1>
@@ -109,21 +209,43 @@
 							<tbody>
 								<tr>
 									<th scope="row">
-										About
+										How To Use This Plugin
 									</th>
 									<td>
-										<p class="description">
-											Insert a shortcode into your contact form\'s notification email
-											to include the following information:
-											
-											<span style="display:block;">
-												<b>Form Page URL</b>, 
-												<b>Original Referrer URL</b>, 
-												<b>Landing Page URL</b>, 
-												<b>User IP</b>, 
-												<b>User Browser</b>
-											</span>
+										<p class="description">		
+											Insert the <b>[tracking-info]</b> shortcode into your contact form\'s notification 
+											email to include the following information every time a user submits a form:
 										</p>
+
+										<ul> 
+											<li>
+												<b>Original Referrer:</b> This is where the user came to your website from such as Google, Facebook, or another website.
+											</li>
+											<li>
+												<b>Landing Page:</b> This is the page on your website that the user first came to from an outside source.
+											</li>
+											<li>
+												<b>Contact Form Page URL:</b> This is the page on your website where the user filled out your form.
+											</li>
+											<li>
+												<b>User IP:</b> This is the IP address of the user that sent a form submission.
+											</li>
+											<li>
+												<b>User Country:</b> Includes country for the user.
+											</li>
+											<li>
+												<b>Browser:</b> This tells you what browser a user was on when they sent a form submission.
+											</li>
+										</ul>
+
+										<p class="description">
+											To connect your form submissions with Google Analytics (Universal or GA4) 
+											simply check the ‘events’ box for whichever GA service you are using. Every 
+											time a user submits a form, the event will send from your website to your 
+											Google Analytics account where you can then set it up as a trackable 
+											conversion action.
+										</p>
+									
 									</td>
 								</tr>
 								<tr>
@@ -147,13 +269,13 @@
 								
 								<tr>
 									<th scope="row">
-										Form Submission Event
+										Google Analytics Form Submission Event
 									</th>
 									<td>
 										<label>
-											<input id="uwplt_ga" type="checkbox" value="1" '.esc_attr($uwplt_ga_checked).' />
-											Trigger a GA form submission event when your form is submitted.
-											<p class="description">ga("send", "event", "Contact Form", "submit");</p>
+											<input id="uwplt_gtag" type="checkbox" value="1" '.esc_attr($uwplt_gtag_checked).' />
+											Trigger a GTAG form submission event when your form is submitted. (GA4)
+											<p class="description">gtag("event", "submit", {"event_category": "Contact Form"});</p>							
 										</label>										
 									</td>
 								</tr>
@@ -163,9 +285,9 @@
 									</th>
 									<td>
 										<label>
-											<input id="uwplt_gtag" type="checkbox" value="1" '.esc_attr($uwplt_gtag_checked).' />
-											Trigger a GTAG form submission event when your form is submitted.				
-											<p class="description">gtag("event", "submit", {"event_category": "Contact Form"});</p>							
+											<input id="uwplt_ga" type="checkbox" value="1" '.esc_attr($uwplt_ga_checked).' />
+											Trigger a GA form submission event when your form is submitted. (Universal)
+											<p class="description">ga("send", "event", "Contact Form", "submit");</p>
 										</label>										
 									</td>
 								</tr>
@@ -190,16 +312,98 @@
 							</tbody>
 						</table>
 						
+						<table class="form-table" role="presentation">
+							<tbody>
+								<tr>
+									<th colspan="2" scope="row">
+										<h1>Example Tracking Info</h1>
+									</th>
+								</tr>
+								<tr>
+									<th scope="row">
+										Original Referrer:
+									</th>
+									<td>
+										'.esc_html($original_referrer).'
+									</td>
+								</tr>
+								<tr>
+									<th scope="row">
+										Landing Page:
+									</th>
+									<td>
+										'.esc_html($landing_page).'
+									</td>
+								</tr>
+								<tr>
+									<th scope="row">
+										Contact Form Page URL:
+									</th>
+									<td>
+										'.esc_html($contact_form_page_url).'
+									</td>
+								</tr>
+								<tr>
+									<th scope="row">
+										User IP:
+									</th>
+									<td>
+										'.esc_html($user_IP).'
+									</td>
+								</tr>
+								<tr>
+									<th scope="row">
+										User Country:
+									</th>
+									<td>
+										'.esc_html($user_country).'
+									</td>
+								</tr>
+								<tr>
+									<th scope="row">
+										Proxy IP:
+									</th>
+									<td>
+										'.esc_html($proxy_server_IP).'
+									</td>
+								</tr>
+								<tr>
+									<th scope="row">
+										Proxy Country:
+									</th>
+									<td>
+										'.esc_html($proxy_country).'
+									</td>
+								</tr>
+								<tr>
+									<th scope="row">
+										Browser:
+									</th>
+									<td>
+										'.esc_html($browser).'
+									</td>
+								</tr>
+								<tr>
+									<th scope="row">
+										<i>Credits:</i>
+									</th>
+									<td>
+										<i>This site or product includes IP2Location LITE data available from http://www.ip2location.com.</i>
+									</td>
+								</tr>
+								
+							</tbody>
+						</table>
 						
 						
 						<div>
 							
 							<hr>
-							Do you have questions about or feedback on making our plug-ins even better? 
+							Do you have questions about or feedback on making our plugins even better? 
 							We want to hear from you. 
 							Please contact us on our site here: 
 							<a href="https://www.inboundhorizons.com/wordpress-plugin-feedback/" target="_blank">
-								Plug-in Feedback Form
+								Plugin Feedback Form
 							</a>
 							
 						</div>
@@ -258,6 +462,38 @@
 						}
 					</script>
 					
+					<style>
+					
+						#wpcontent {
+							padding-left: 0;
+						}
+					
+						#wpcontent img {
+							max-width:100%; 
+							vertical-align: middle; 
+							box-shadow: 0px 0px 10px #003165;
+						}
+						
+						.wrap {
+							margin: auto;
+							max-width: 60rem;
+						}
+						
+						.panel {
+							background-color: #fff;
+							box-sizing: border-box;
+							white-space: normal;
+						}
+						
+						.panel-margin {
+							margin-bottom: 20px;
+						}
+						
+						.panel-body {
+							padding: 10px;
+						}
+					</style>
+					
 				</div>
 			';
 		}
@@ -278,15 +514,116 @@
 		}
 
 
+		public static function IPv4AddressToNumber($ipv4_address) {
+			if ($ipv4_address == "") {
+				return 0;
+			} 
+			else {
+				$ips = explode(".", $ipv4_address);
+				$ip_number = ($ips[0] * 16777216) + ($ips[1] * 65536) + ($ips[2] * 256) + $ips[3];
+				return ($ip_number);
+			}
+		}
+		
+		public static function IPv6AddressToNumber($ipv6_address) {
+			if (function_exists('gmp_import')) {
+				return (string) gmp_import(inet_pton($ipv6_address));
+			}
+			else {
+				return (0);
+			}
+		}
+		
+		public static function NumberToIPv6Address($integer) {
+			return inet_ntop(str_pad(gmp_export($integer), 16, "\0", STR_PAD_LEFT));
+		}
+		
+		public static function GetVersionOfIP($ip_address) {
+			$version = false;
+			
+			if (filter_var($ip_address, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4)) {    
+				$version = 'IPv4';
+			}
+			else if (filter_var($ip_address, FILTER_VALIDATE_IP, FILTER_FLAG_IPV6)) {    
+				$version = 'IPv6';
+			}
+			
+			return ($version);
+		}
+		
+		public static function GetIPData($ip_address) {
+			$ip_data = array(
+				'country_code' => '',
+				'country_name' => '',
+			);
+		
+			$ip_version = UWPLT::GetVersionOfIP($ip_address);
+			if ($ip_version === 'IPv4') {
+				$raw_data = UWPLT::GetIPv4Data($ip_address);
+				
+				$ip_data = array(
+					'country_code' => $raw_data[2],
+					'country_name' => $raw_data[3],
+				);
+			}
+			else if ($ip_version === 'IPv6') {
+				$raw_data = UWPLT::GetIPv6Data($ip_address);
+				
+				$ip_data = array(
+					'country_code' => $raw_data[2],
+					'country_name' => $raw_data[3],
+				);
+			}
+			
+			return ($ip_data);
+		}
+		
+		public static function GetIPv4Data($ip_address) {
+			$return_data = array();
+			
+			$ip_number = UWPLT::IPv4AddressToNumber($ip_address);
+			$csv = plugin_dir_path(__FILE__).'ip-lookup/IP2LOCATION-LITE-DB1.CSV';
+			$return_data = UWPLT::GetRawIPData($ip_number, $csv);
+			
+			return ($return_data);
+		}
+		
+		public static function GetIPv6Data($ip_address) {
+			
+			$ip_number = UWPLT::IPv6AddressToNumber($ip_address);
+			$csv = plugin_dir_path(__FILE__).'ip-lookup/IP2LOCATION-LITE-DB1.IPV6.CSV';
+			$return_data = UWPLT::GetRawIPData($ip_number, $csv);
+			
+			return ($return_data);
+		}
+		
+		public static function GetRawIPData($ip_number, $csv) {
+			$return_data = array();
+			
+			// IP Number Start
+			// IP Number End
+			// Nation Code
+			// Nation
+			
+			$ip_data = array();
+			$file = fopen($csv, 'r');
+			while (($line = fgetcsv($file)) !== FALSE) {
+				$return_data = $line;
+				
+				if (($ip_number >= $line[0]) && ($ip_number <= $line[1])) {
+					break;
+				}
+			}
+			fclose($file);
+			
+			return ($return_data);
+		}
+		
 	}
 
 
 	UWPLT::Instantiate();	// Instantiate an instance of the class
 	
-
-
-
-
 
 
 
@@ -437,11 +774,6 @@
 
 
 
-
-
-
-
-
 // Global hooks
 
 add_action('init', 'UWPLT_SetLandingInfo');
@@ -451,9 +783,18 @@ function UWPLT_SetLandingInfo() {
 
 	if (!isset($_COOKIE[$UWPLT_COOKIE])) {
 		
+		// Check if the user landed on an HTTP or HTTPS page URL
+			$protocol = 'http://';
+			if (
+					isset($_SERVER['HTTPS']) && ($_SERVER['HTTPS'] == 'on' || $_SERVER['HTTPS'] == 1) 
+				|| isset($_SERVER['HTTP_X_FORWARDED_PROTO']) && $_SERVER['HTTP_X_FORWARDED_PROTO'] == 'https'
+			) {
+				$protocol = 'https://';
+			}
+		
 		// Get the values to save
 			$original_ref = isset($_SERVER['HTTP_REFERER']) ? sanitize_text_field($_SERVER['HTTP_REFERER']) : ''; 
-			$landing_page = "http://" . sanitize_text_field($_SERVER["SERVER_NAME"]) . sanitize_text_field($_SERVER["REQUEST_URI"]); 
+			$landing_page = $protocol . sanitize_text_field($_SERVER["SERVER_NAME"]) . sanitize_text_field($_SERVER["REQUEST_URI"]); 
 		
 		
 		// Package the values into an array
@@ -506,6 +847,11 @@ function UWPLT_CreateSessionTable() {
 
 function UWPLT_Shortcode($atts) {
 	global $UWPLT_COOKIE;
+	
+	$user_IP = '';
+	$user_country = '';
+	$proxy_server_IP = '';
+	$proxy_country = '';
 
 	$args = shortcode_atts(array(
 		'html' => false,
@@ -534,11 +880,11 @@ function UWPLT_Shortcode($atts) {
 			
 
 		
-			if (isset($session['OriginalRef'])) {
+			if (isset($session['OriginalRef']) && ($session['OriginalRef'] !== '')) {
 				$trackingInfo .= "The user came to your website from: " . sanitize_text_field($session['OriginalRef']) . $lineBreak;
 			}
 			
-			if (isset($session['LandingPage'])) {
+			if (isset($session['LandingPage']) && ($session['LandingPage'] !== '')) {
 				$trackingInfo .= "The user's landing page on your website: " . sanitize_text_field($session['LandingPage']) . $lineBreak;
 			}
 		}
@@ -548,15 +894,32 @@ function UWPLT_Shortcode($atts) {
 	
 	
 
-	if (isset($_SERVER["REMOTE_ADDR"])) {
-		$trackingInfo .= "User's IP: " . sanitize_text_field($_SERVER["REMOTE_ADDR"]) . $lineBreak;
+	if (isset($_SERVER["REMOTE_ADDR"]) && ($_SERVER['REMOTE_ADDR'] !== '')) {
+		$user_IP = sanitize_text_field($_SERVER["REMOTE_ADDR"]);
+		
+		$user_ip_data = UWPLT::GetIPData($user_IP);
+		$user_country = $user_ip_data['country_name'];
+		
+		$trackingInfo .= "User's IP: " . sanitize_text_field($user_IP) . $lineBreak;
+		$trackingInfo .= "User's Country: " . sanitize_text_field($user_country) . $lineBreak;
 	}
 	
-	if (isset($_SERVER["HTTP_X_FORWARDED_FOR"])) {
-		$trackingInfo .= "User's Proxy Server IP: " . sanitize_text_field($_SERVER["HTTP_X_FORWARDED_FOR"]) . $lineBreak;
+	if (isset($_SERVER["HTTP_X_FORWARDED_FOR"]) && ($_SERVER['HTTP_X_FORWARDED_FOR'] !== '')) {
+		$proxy_server_IP = sanitize_text_field($_SERVER["HTTP_X_FORWARDED_FOR"]);
+		
+		if ($proxy_server_IP === $user_IP) {
+			$proxy_country = $user_country;
+		}
+		else {
+			$proxy_ip_data = UWPLT::GetIPData($proxy_server_IP);
+			$proxy_country = $proxy_ip_data['country_name'];
+		}
+			
+		$trackingInfo .= "User's Proxy Server IP: " . sanitize_text_field($proxy_server_IP) . $lineBreak;
+		$trackingInfo .= "User's Proxy Server Country: " . sanitize_text_field($proxy_country) . $lineBreak;
 	}
 
-	if (isset($_SERVER["HTTP_USER_AGENT"])) {
+	if (isset($_SERVER["HTTP_USER_AGENT"]) && ($_SERVER['HTTP_USER_AGENT'] !== '')) {
 		$trackingInfo .= "User's browser is: " . sanitize_text_field($_SERVER["HTTP_USER_AGENT"]) . $lineBreak;
 	}
 	
@@ -641,11 +1004,6 @@ function UWPLT_CleanupSessionTable() {
 	$wpdb->query($sql);
 	
 }
-
-
-
-
-
 
 
 
