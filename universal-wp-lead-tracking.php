@@ -2,11 +2,12 @@
 /*
 	Plugin Name: Universal WP Lead Tracking
 	Description: Adds tracking info to outgoing emails from contact forms by using the [tracking-info] shortcode. The tracking info includes the Form Page URL, Original Referrer, Landing Page, User IP, Browser. Compatible with Contact Form 7, Gravity Forms, Ninja Forms, and Elementor PRO forms! 
-	Version: 1.0.5
+	Version: 1.0.7
 	Author: Inbound Horizons
 	Author URI: https://www.inboundhorizons.com/
 	Requires at least: 3.3
 	Requires PHP: 5.4
+	License: MIT
 */
 
 	if (!defined('ABSPATH')) {
@@ -22,6 +23,8 @@
 		
 		private static $_instance = null;
 		
+		private $NONCE_ADMIN = 'uwplt-nonce-admin';
+	
 
 		public static function Instantiate() {
 			if (is_null(self::$_instance)) {
@@ -58,7 +61,7 @@
 		
 		private function SettingsLink($links) {
 			$url = get_admin_url() . "options-general.php?page=uwplt";
-			$settings_link = '<a href="' . $url . '">' . __('Settings', 'Universal WP Lead Tracking') . '</a>';
+			$settings_link = '<a href="' . $url . '">' . __('Settings', 'universal-wp-lead-tracking') . '</a>';
 			array_unshift($links, $settings_link);
 			return $links;
 		}
@@ -68,9 +71,11 @@
 		
 		
 		
+			$nonce = wp_create_nonce($this->NONCE_ADMIN);
 			
 			$uwplt_ga = get_option('uwplt_ga', false);
 			$uwplt_gtag = get_option('uwplt_gtag', false);
+			$uwplt_custom_event_name = get_option('uwplt_custom_event_name', '');
 			
 			$uwplt_ga_checked = ($uwplt_ga) ? 'checked' : '';
 			$uwplt_gtag_checked = ($uwplt_gtag) ? 'checked' : '';
@@ -103,7 +108,7 @@
 			
 				if (isset($_COOKIE[$UWPLT_COOKIE])) {	// If the session cookie is set...
 				
-					$session_key = sanitize_text_field($_COOKIE[$UWPLT_COOKIE]);	// Sanitize the cookie before using it
+					$session_key = sanitize_text_field(wp_unslash($_COOKIE[$UWPLT_COOKIE]));	// Sanitize the cookie before using it
 					$session_record = UWPLT_GetSessionRecord($session_key);
 					
 					if (is_array($session_record) && (isset($session_record['session_value']))) {	// If the record was actually set...
@@ -122,19 +127,19 @@
 				}
 		
 				if (isset($_SERVER["HTTP_REFERER"]) && ($_SERVER['HTTP_REFERER'] !== '')) {
-					$contact_form_page_url = sanitize_text_field($_SERVER["HTTP_REFERER"]);
+					$contact_form_page_url = sanitize_text_field(wp_unslash($_SERVER["HTTP_REFERER"]));
 				}
 				
 				if (isset($_SERVER["REMOTE_ADDR"]) && ($_SERVER['REMOTE_ADDR'] !== '')) {
-					$user_IP = sanitize_text_field($_SERVER["REMOTE_ADDR"]);
+					$user_IP = sanitize_text_field(wp_unslash($_SERVER["REMOTE_ADDR"]));
 				}
 		
 				if (isset($_SERVER["HTTP_X_FORWARDED_FOR"]) && ($_SERVER['HTTP_X_FORWARDED_FOR'] !== '')) {
-					$proxy_server_IP = sanitize_text_field($_SERVER["HTTP_X_FORWARDED_FOR"]);
+					$proxy_server_IP = sanitize_text_field(wp_unslash($_SERVER["HTTP_X_FORWARDED_FOR"]));
 				}
 
 				if (isset($_SERVER["HTTP_USER_AGENT"]) && ($_SERVER['HTTP_USER_AGENT'] !== '')) {
-					$browser = sanitize_text_field($_SERVER["HTTP_USER_AGENT"]);
+					$browser = sanitize_text_field(wp_unslash($_SERVER["HTTP_USER_AGENT"]));
 				}
 		
 				$user_ip_data = $this->GetIPData($user_IP);
@@ -204,6 +209,7 @@
 						</div>
 						
 						
+						<input type="hidden" id="uwplt_nonce" value="'.esc_attr($nonce).'" />
 						
 						<table class="form-table" role="presentation">
 							<tbody>
@@ -291,6 +297,17 @@
 										</label>										
 									</td>
 								</tr>
+								<tr>
+									<th scope="row">
+										Custom Event Name
+									</th>
+									<td>
+										<input type="text" id="uwplt_custom_event_name" value="'.esc_attr($uwplt_custom_event_name).'" onkeypress="return event.key != \' \'" class="regular-text" />
+										<p class="description">Optional Custom Google Analytics Event Name. (Defaults to "submit")</p>							
+										<p class="description"><b>Must not contain spaces.</b></p>
+									</td>
+								</tr>
+								
 								<tr>
 									<th scope="row">
 										
@@ -441,11 +458,13 @@
 							jQuery("#save_uwplt_settings_btn_spinner").addClass("is-active");
 							
 							jQuery.post(
-								"'.admin_url('admin-ajax.php').'", 
+								"'.esc_js(admin_url('admin-ajax.php')).'", 
 								{
 									"action": "UWPLT_SAVE",
+									"nonce": jQuery("#uwplt_nonce").val(),
 									"uwplt_ga": (jQuery("#uwplt_ga").is(":checked") ? 1 : 0),
 									"uwplt_gtag": (jQuery("#uwplt_gtag").is(":checked") ? 1 : 0),
+									"uwplt_custom_event_name": jQuery("#uwplt_custom_event_name").val(),
 								}, 
 								function(response) {
 									if (response && response.ok) {
@@ -500,15 +519,25 @@
 		
 		private function SaveAJAX() {
 			
-			$uwplt_ga = isset($_POST['uwplt_ga']) ? boolval($_POST['uwplt_ga']) : false;
-			$uwplt_gtag = isset($_POST['uwplt_gtag']) ? boolval($_POST['uwplt_gtag']) : false;
+			$nonce = isset($_POST['nonce']) ? sanitize_text_field(wp_unslash($_POST['nonce'])) : '';
+			$nonce_verified = wp_verify_nonce($nonce, $this->NONCE_ADMIN);
+		
+			$ok = $nonce_verified;
 			
-			update_option('uwplt_ga', $uwplt_ga);
-			update_option('uwplt_gtag', $uwplt_gtag);
+			if ($nonce_verified) {
+				$uwplt_ga = isset($_POST['uwplt_ga']) ? boolval(wp_unslash($_POST['uwplt_ga'])) : false;
+				$uwplt_gtag = isset($_POST['uwplt_gtag']) ? boolval(wp_unslash($_POST['uwplt_gtag'])) : false;
+				$uwplt_custom_event_name = isset($_POST['uwplt_custom_event_name']) ? sanitize_text_field(wp_unslash($_POST['uwplt_custom_event_name'])) : '';
+				
+				update_option('uwplt_ga', $uwplt_ga);
+				update_option('uwplt_gtag', $uwplt_gtag);
+				update_option('uwplt_custom_event_name', $uwplt_custom_event_name);
+				
+			}
 			
 			header('Content-Type: application/json');
 			echo json_encode(array(
-				'ok' => true,
+				'ok' => $ok,
 			));
 			wp_die(); // This is required to terminate immediately and return a proper response
 		}
@@ -607,7 +636,7 @@
 			
 			$ip_data = array();
 			$file = fopen($csv, 'r');
-			while (($line = fgetcsv($file)) !== FALSE) {
+			while (($line = fgetcsv($file, 0, ",", '"', "\\")) !== FALSE) {
 				$return_data = $line;
 				
 				if (($ip_number >= $line[0]) && ($ip_number <= $line[1])) {
@@ -634,141 +663,142 @@
 
 
 	// Ninja Forms
-		// /wp-content/plugins/ninja-forms/includes/Actions/Email.php
-		
-		add_filter('ninja_forms_action_email_message', 'UWPLT_AddTrackingToNinjaFormsEmail', 10, 3);
-		function UWPLT_AddTrackingToNinjaFormsEmail($message, $data, $action_settings) {
-			$message = do_shortcode($message);
-			return ($message);
-		}
-		
+	// /wp-content/plugins/ninja-forms/includes/Actions/Email.php
+	
+	add_filter('ninja_forms_action_email_message', 'UWPLT_AddTrackingToNinjaFormsEmail', 10, 3);
+	function UWPLT_AddTrackingToNinjaFormsEmail($message, $data, $action_settings) {
+		$message = do_shortcode($message);
+		return ($message);
+	}
+	
 
 	// Gravity Forms
-		// https://docs.gravityforms.com/gform_pre_send_email/
-		
-		add_filter('gform_pre_send_email', 'UWPLT_AddTrackingToGravityFormsEmail', 10, 4);
-		function UWPLT_AddTrackingToGravityFormsEmail($email, $message_format, $notification, $entry) {
-			$email['message'] = do_shortcode($email['message']);
-			return ($email);
-		}
+	// https://docs.gravityforms.com/gform_pre_send_email/
+	
+	add_filter('gform_pre_send_email', 'UWPLT_AddTrackingToGravityFormsEmail', 10, 4);
+	function UWPLT_AddTrackingToGravityFormsEmail($email, $message_format, $notification, $entry) {
+		$email['message'] = do_shortcode($email['message']);
+		return ($email);
+	}
 
 
 	// Elementor Forms (Elementor PRO)
-		// /wp-content/plugins/elementor-pro/modules/forms/actions/email.php
-		// Uses the shortcode
+	// /wp-content/plugins/elementor-pro/modules/forms/actions/email.php
+	// Uses the shortcode
 
 
 	// Contact Form 7
-		// https://orbisius.com/blog/hook-contact-form-7-wordpress-plugin-sending-email-p2200
-		
-		add_filter('wpcf7_mail_components', 'UWPLT_AddTrackingToCF7Email');
-		function UWPLT_AddTrackingToCF7Email($email) {
-			$email['body'] = do_shortcode($email['body']);
-			return ($email);
-		}
+	// https://orbisius.com/blog/hook-contact-form-7-wordpress-plugin-sending-email-p2200
+	
+	add_filter('wpcf7_mail_components', 'UWPLT_AddTrackingToCF7Email');
+	function UWPLT_AddTrackingToCF7Email($email) {
+		$email['body'] = do_shortcode($email['body']);
+		return ($email);
+	}
 
 
 
 
 
 	// Google Analytics tracking
-		add_action('wp_head', 'UWPLT_Script');
-		function UWPLT_Script() {
+	add_action('wp_head', 'UWPLT_Script');
+	function UWPLT_Script() {
+		
+		$js = '';
+		
+		$js_code = '';
+		
+		
+		$uwplt_ga = get_option('uwplt_ga', false);		// ga("send", "event", "Contact Form", "submit");
+		$uwplt_gtag = get_option('uwplt_gtag', false);	// gtag("event", "submit", {"event_category": "Contact Form"});
+		$uwplt_custom_event_name = get_option('uwplt_custom_event_name', 'submit');
+		
+		if ($uwplt_ga) {
+			$js_code .= '
+				if (typeof ga === "function") {	// Prevent errors if ga() not loaded...
+					ga("send", "event", "Contact Form", "'.esc_js($uwplt_custom_event_name).'");
+				}
+			';
+		}
+		
+		if ($uwplt_gtag) {
+			$js_code .= '
+				if (typeof gtag === "function") {	// Prevent errors if gtag() not loaded...
+					gtag("event", "'.esc_js($uwplt_custom_event_name).'", {"event_category": "Contact Form"});
+				}
+			';
+		}
+		
+		
+		
+		
+		
+		// Global function
+			$js .= '
+				function uwplt_form_submit() {
+					'.$js_code.'
+				}
+			';
 			
-			$js = '';
+		
+		// Contact Form 7 
+		// 	(https://contactform7.com/tracking-form-submissions-with-google-analytics/)
+			$js .= '
+				document.addEventListener("wpcf7mailsent", uwplt_form_submit, false);
+			';
 			
-			$js_code = '';
+		
+		// Elementor PRO form
+		//	https://elementor.com/help/form-widget-faq/
+		//	https://trackingchef.com/google-tag-manager/bulletproof-elementor-form-tracking-with-gtm/
+		// 	NOTE: This MUST use a jQuery listener and NOT a vanilla JS listener because the event is triggered with jQuery. 
+		//	https://stackoverflow.com/questions/25256173/can-i-use-jquery-trigger-with-event-listeners-added-with-addeventlistener
+			$js .= '
+				jQuery(document).on("submit_success", uwplt_form_submit);
+			';
+			
+		
+		// Gravity Forms (this assumes the form is AJAX submitted and not redirected)
+		// 	https://docs.gravityforms.com/gform_confirmation_loaded/
+		//	https://stackoverflow.com/questions/31565566/gravity-forms-fire-js-event-on-successfull-form-submission
+		// 	NOTE: This MUST use a jQuery listener and NOT a vanilla JS listener because the event is triggered with jQuery. 
+		//	https://stackoverflow.com/questions/25256173/can-i-use-jquery-trigger-with-event-listeners-added-with-addeventlistener
+			$js .= '
+				jQuery(document).on("gform_confirmation_loaded", uwplt_form_submit);
+			';
 			
 			
-			$uwplt_ga = get_option('uwplt_ga', false);		// ga("send", "event", "Contact Form", "submit");
-			$uwplt_gtag = get_option('uwplt_gtag', false);	// gtag("event", "submit", {"event_category": "Contact Form"});
-			
-			if ($uwplt_ga) {
-				$js_code .= '
-					if (typeof ga === "function") {	// Prevent errors if ga() not loaded...
-						ga("send", "event", "Contact Form", "submit");
-					}
-				';
-			}
-			
-			if ($uwplt_gtag) {
-				$js_code .= '
-					if (typeof gtag === "function") {	// Prevent errors if gtag() not loaded...
-						gtag("event", "submit", {"event_category": "Contact Form"});
-					}
-				';
-			}
-			
-			
-			
-			
-			
-			// Global function
-				$js .= '
-					function uwplt_form_submit() {
-						'.$js_code.'
-					}
-				';
-				
-			
-			// Contact Form 7 
-			// 	(https://contactform7.com/tracking-form-submissions-with-google-analytics/)
-				$js .= '
-					document.addEventListener("wpcf7mailsent", uwplt_form_submit, false);
-				';
-				
-			
-			// Elementor PRO form
-			//	https://elementor.com/help/form-widget-faq/
-			//	https://trackingchef.com/google-tag-manager/bulletproof-elementor-form-tracking-with-gtm/
-			// 	NOTE: This MUST use a jQuery listener and NOT a vanilla JS listener because the event is triggered with jQuery. 
-			//	https://stackoverflow.com/questions/25256173/can-i-use-jquery-trigger-with-event-listeners-added-with-addeventlistener
-				$js .= '
-					jQuery(document).on("submit_success", uwplt_form_submit);
-				';
-				
-			
-			// Gravity Forms (this assumes the form is AJAX submitted and not redirected)
-			// 	https://docs.gravityforms.com/gform_confirmation_loaded/
-			//	https://stackoverflow.com/questions/31565566/gravity-forms-fire-js-event-on-successfull-form-submission
-			// 	NOTE: This MUST use a jQuery listener and NOT a vanilla JS listener because the event is triggered with jQuery. 
-			//	https://stackoverflow.com/questions/25256173/can-i-use-jquery-trigger-with-event-listeners-added-with-addeventlistener
-				$js .= '
-					jQuery(document).on("gform_confirmation_loaded", uwplt_form_submit);
-				';
-				
-				
-			// Ninja Forms
-			//	https://ninjaforms.com/blog/event-tracking-for-ninja-forms-no-plugin/
-			// 	https://www.chrisains.com/seo/tracking-ninja-form-submissions-with-google-analytics-jquery/
-			// 	NOTE: This MUST use a jQuery listener and NOT a vanilla JS listener because the event is triggered with jQuery. 
-			//	https://stackoverflow.com/questions/25256173/can-i-use-jquery-trigger-with-event-listeners-added-with-addeventlistener
-				$js .= '
-					jQuery(document).on("nfFormReady", function() {
-						nfRadio.channel("forms").on("submit:response", function(form) {
-							uwplt_form_submit();
-						});
+		// Ninja Forms
+		//	https://ninjaforms.com/blog/event-tracking-for-ninja-forms-no-plugin/
+		// 	https://www.chrisains.com/seo/tracking-ninja-form-submissions-with-google-analytics-jquery/
+		// 	NOTE: This MUST use a jQuery listener and NOT a vanilla JS listener because the event is triggered with jQuery. 
+		//	https://stackoverflow.com/questions/25256173/can-i-use-jquery-trigger-with-event-listeners-added-with-addeventlistener
+			$js .= '
+				jQuery(document).on("nfFormReady", function() {
+					nfRadio.channel("forms").on("submit:response", function(form) {
+						uwplt_form_submit();
 					});
-				';
+				});
+			';
+	
 		
+		if ($js_code != '') {
+			$script = $js;
 			
-			if ($js_code != '') {
-				$script = $js;
-				
-				wp_register_script('universal-wp-lead-tracking-script', '', [], '', true);
-				wp_enqueue_script('universal-wp-lead-tracking-script');
-				wp_add_inline_script('universal-wp-lead-tracking-script', $script);
-			}
+			wp_register_script('universal-wp-lead-tracking-script', '', [], '', true);
+			wp_enqueue_script('universal-wp-lead-tracking-script');
+			wp_add_inline_script('universal-wp-lead-tracking-script', $script);
 		}
-		
-		
+	}
+	
+	
 	// Gravity Forms (on hard reload)
-		add_filter('gform_confirmation', 'UWPLT_GravityFormsScript', 10, 4);
-		function UWPLT_GravityFormsScript($confirmation, $form, $entry, $ajax) {
-			$confirmation .= '<script>if(typeof uwplt_form_submit === "function"){uwplt_form_submit();}</script>';
-		 
-			return ($confirmation);
-		}
+	add_filter('gform_confirmation', 'UWPLT_GravityFormsScript', 10, 4);
+	function UWPLT_GravityFormsScript($confirmation, $form, $entry, $ajax) {
+		$confirmation .= '<script>if(typeof uwplt_form_submit === "function"){uwplt_form_submit();}</script>';
+	 
+		return ($confirmation);
+	}
 
 
 
@@ -784,36 +814,36 @@ function UWPLT_SetLandingInfo() {
 	if (!isset($_COOKIE[$UWPLT_COOKIE])) {
 		
 		// Check if the user landed on an HTTP or HTTPS page URL
-			$protocol = 'http://';
-			if (
-					isset($_SERVER['HTTPS']) && ($_SERVER['HTTPS'] == 'on' || $_SERVER['HTTPS'] == 1) 
-				|| isset($_SERVER['HTTP_X_FORWARDED_PROTO']) && $_SERVER['HTTP_X_FORWARDED_PROTO'] == 'https'
-			) {
-				$protocol = 'https://';
-			}
+		$protocol = 'http://';
+		if (
+				isset($_SERVER['HTTPS']) && ($_SERVER['HTTPS'] == 'on' || $_SERVER['HTTPS'] == 1) 
+			|| isset($_SERVER['HTTP_X_FORWARDED_PROTO']) && $_SERVER['HTTP_X_FORWARDED_PROTO'] == 'https'
+		) {
+			$protocol = 'https://';
+		}
 		
 		// Get the values to save
-			$original_ref = isset($_SERVER['HTTP_REFERER']) ? sanitize_text_field($_SERVER['HTTP_REFERER']) : ''; 
-			$landing_page = $protocol . sanitize_text_field($_SERVER["SERVER_NAME"]) . sanitize_text_field($_SERVER["REQUEST_URI"]); 
+		$original_ref = isset($_SERVER['HTTP_REFERER']) ? sanitize_text_field(wp_unslash($_SERVER['HTTP_REFERER'])) : ''; 
+		$landing_page = (isset($_SERVER['SERVER_NAME']) && isset($_SERVER['REQUEST_URI'])) ? $protocol . sanitize_text_field(wp_unslash($_SERVER["SERVER_NAME"])) . sanitize_text_field(wp_unslash($_SERVER["REQUEST_URI"])) : ''; 
 		
 		
 		// Package the values into an array
-			$session = array();
-			$session['OriginalRef'] = $original_ref;
-			$session['LandingPage'] = $landing_page;
+		$session = array();
+		$session['OriginalRef'] = $original_ref;
+		$session['LandingPage'] = $landing_page;
 		
 		
 		// Save the values
-			$session_key = UWPLT_InsertSession($session);
+		$session_key = UWPLT_InsertSession($session);
 		
 		
 		// Set the session cookie with the DB session key
-			if (!headers_sent()) {	// Only if no headers sent to avoid an error
-				if ($UWPLT_COOKIE != '') {
-					$_COOKIE[$UWPLT_COOKIE] = $session_key;
-					setcookie($UWPLT_COOKIE, $session_key, time() + (21600), "/"); // 21600 = 6 hours
-				}
+		if (!headers_sent()) {	// Only if no headers sent to avoid an error
+			if ($UWPLT_COOKIE != '') {
+				$_COOKIE[$UWPLT_COOKIE] = $session_key;
+				setcookie($UWPLT_COOKIE, $session_key, time() + (21600), "/"); // 21600 = 6 hours
 			}
+		}
 		
 	}
 	
@@ -867,15 +897,16 @@ function UWPLT_Shortcode($atts) {
 		$lineBreak = '<br>';	// HTML line break
 	}
 	
+	$referrer = isset($_SERVER['HTTP_REFERER']) ? sanitize_text_field(wp_unslash($_SERVER['HTTP_REFERER'])) : '';
 	$trackingInfo = $lineBreak . $lineBreak . "-- Tracking Info --" . $lineBreak;
-	$trackingInfo .= "The user filled the form on: " . sanitize_text_field($_SERVER['HTTP_REFERER']) . $lineBreak;
+	$trackingInfo .= "The user filled the form on: " . $referrer . $lineBreak;
 
 
 	
 	if (isset($_COOKIE[$UWPLT_COOKIE])) {	// If the session cookie is set...
 	
 	
-		$session_key = sanitize_text_field($_COOKIE[$UWPLT_COOKIE]);	// Sanitize the cookie before using it
+		$session_key = sanitize_text_field(wp_unslash($_COOKIE[$UWPLT_COOKIE]));	// Sanitize the cookie before using it
 		$session_record = UWPLT_GetSessionRecord($session_key);
 		
 		if (is_array($session_record) && (isset($session_record['session_value']))) {	// If the record was actually set...
@@ -899,7 +930,7 @@ function UWPLT_Shortcode($atts) {
 	
 
 	if (isset($_SERVER["REMOTE_ADDR"]) && ($_SERVER['REMOTE_ADDR'] !== '')) {
-		$user_IP = sanitize_text_field($_SERVER["REMOTE_ADDR"]);
+		$user_IP = sanitize_text_field(wp_unslash($_SERVER["REMOTE_ADDR"]));
 		
 		$user_ip_data = UWPLT::GetIPData($user_IP);
 		$user_country = $user_ip_data['country_name'];
@@ -909,7 +940,7 @@ function UWPLT_Shortcode($atts) {
 	}
 	
 	if (isset($_SERVER["HTTP_X_FORWARDED_FOR"]) && ($_SERVER['HTTP_X_FORWARDED_FOR'] !== '')) {
-		$proxy_server_IP = sanitize_text_field($_SERVER["HTTP_X_FORWARDED_FOR"]);
+		$proxy_server_IP = sanitize_text_field(wp_unslash($_SERVER["HTTP_X_FORWARDED_FOR"]));
 		
 		if ($proxy_server_IP === $user_IP) {
 			$proxy_country = $user_country;
@@ -924,7 +955,7 @@ function UWPLT_Shortcode($atts) {
 	}
 
 	if (isset($_SERVER["HTTP_USER_AGENT"]) && ($_SERVER['HTTP_USER_AGENT'] !== '')) {
-		$trackingInfo .= "User's browser is: " . sanitize_text_field($_SERVER["HTTP_USER_AGENT"]) . $lineBreak;
+		$trackingInfo .= "User's browser is: " . sanitize_text_field(wp_unslash($_SERVER["HTTP_USER_AGENT"])) . $lineBreak;
 	}
 	
 	return ($trackingInfo);
@@ -974,11 +1005,13 @@ function UWPLT_InsertSession($value = array(), $expires = 86400) {	// (86400 = 1
 function UWPLT_GetSessionRecord($key) {
 	global $wpdb;
 	
-	$table = 'track_sessions';
-	$table_name = $wpdb->prefix . $table;
+	$table_name = $wpdb->prefix . 'track_sessions';
 	
 	$record = $wpdb->get_row(
-		$wpdb->prepare("SELECT * FROM ".$table_name." WHERE session_key = %s", $key),
+		$wpdb->prepare(
+			"SELECT * FROM ".$table_name." WHERE session_key = %s", 
+			$key
+		),
 		ARRAY_A
 	);
 	
@@ -999,13 +1032,13 @@ function UWPLT_GenerateSessionKey($count = 32) {
 function UWPLT_CleanupSessionTable() {
 	global $wpdb;
 	
-	$table = 'track_sessions';
-	$table_name = $wpdb->prefix . $table;
+	$table_name = $wpdb->prefix . 'track_sessions';
 	
 	// Delete all records that have expired
 	$current_time = time();
-	$sql = $wpdb->prepare("DELETE FROM ".$table_name." WHERE session_expiry < %d", $current_time);
-	$wpdb->query($sql);
+	$wpdb->query(
+		$wpdb->prepare("DELETE FROM ".$table_name." WHERE session_expiry < %d", $current_time)
+	);
 	
 }
 

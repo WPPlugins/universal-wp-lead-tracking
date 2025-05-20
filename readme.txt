@@ -4,10 +4,10 @@ Tags: lead, tracking, email, contact, form
 Requires at least: 3.3
 Requires PHP: 5.4
 License: MIT
-Tested up to: 6.5
-Stable tag: 1.0.5
+Tested up to: 6.8
+Stable tag: 1.0.7
 
-Adds lead tracking information to e-mails coming from Contact Form 7, Gravity Forms, Ninja Forms, or Elementor PRO form submissions. It also allows you to send form submission events to Google Analytics (Universal and GA4) in order to track form submissions there. Simply add the `[tracking-info]` shortcode at the bottom of your form emails to get started. 
+Adds lead tracking information to e-mails coming from Contact Form 7, Gravity Forms, Ninja Forms, or Elementor PRO form submissions. 
 
 == Description ==
 
@@ -50,6 +50,11 @@ For more plugins, help, or information about this plugin please visit [www.inbou
 3. This is an example of the tracking information you will receive at the bottom of a response email when a user submits a form on your site.
 
 == Changelog ==
+
+= 1.0.7 - 2025-05-20 =
+* UPDATE: Added a field to set a custom Google Analytics event (default event is "submit").
+* UPDATE: Confirmed compatibility with WordPress v6.8.
+* UPDATE: Updated IP 2 Location database to latest release of May 2025.
 
 = 1.0.5 - 2024-04-03 =
 * UPDATE: Confirmed compatibility with WordPress v6.5.
