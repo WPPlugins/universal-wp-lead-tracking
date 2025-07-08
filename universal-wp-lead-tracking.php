@@ -2,7 +2,7 @@
 /*
 	Plugin Name: Universal WP Lead Tracking
 	Description: Adds tracking info to outgoing emails from contact forms by using the [tracking-info] shortcode. The tracking info includes the Form Page URL, Original Referrer, Landing Page, User IP, Browser. Compatible with Contact Form 7, Gravity Forms, Ninja Forms, and Elementor PRO forms! 
-	Version: 1.0.7
+	Version: 1.0.8
 	Author: Inbound Horizons
 	Author URI: https://www.inboundhorizons.com/
 	Requires at least: 3.3
@@ -36,37 +36,34 @@
 		public function __construct() {
 			
 			// Backend menu
-				add_action('admin_menu', function() {
-					$this->BackendMenu();
-				});	// Add a side-bar menu item
-			
+			add_action('admin_menu', array($this, 'BackendMenu'));	// Add a side-bar menu item
 			
 			// AJAX save
-				add_action('wp_ajax_UWPLT_SAVE', function() {
-					$this->SaveAJAX();
-				});
+			add_action('wp_ajax_UWPLT_SAVE', array($this, 'SaveAJAX'));
+			
+			
+			// Set landing information immediately (using priority 0 to ensure it runs first)
+			add_action('init', 'UWPLT_SetLandingInfo', 0);
+			
 		}
 		
-		private function BackendMenu() {
+		public function BackendMenu() {
 			
-			add_options_page('Universal WP Lead Tracking', 'Universal WP Lead Tracking', 'manage_options', 'uwplt', function() {
-				$this->BackendHTML();
-			});
+			// Page link (side-bar menu)
+			add_options_page('Universal WP Lead Tracking', 'Universal WP Lead Tracking', 'manage_options', 'uwplt', array($this, 'BackendHTML'));
 			
-			
-			add_filter( 'plugin_action_links_' . plugin_basename(__FILE__), function($links) {
-				return $this->SettingsLink($links);
-			});
+			// Settings link on plugin page
+			add_filter('plugin_action_links_' . plugin_basename(__FILE__), array($this, 'SettingsLink'));
 		}
 		
-		private function SettingsLink($links) {
+		public function SettingsLink($links) {
 			$url = get_admin_url() . "options-general.php?page=uwplt";
 			$settings_link = '<a href="' . $url . '">' . __('Settings', 'universal-wp-lead-tracking') . '</a>';
 			array_unshift($links, $settings_link);
 			return $links;
 		}
 		
-		private function BackendHTML() {
+		public function BackendHTML() {
 			global $UWPLT_COOKIE;
 		
 		
@@ -89,8 +86,6 @@
 			$plugin_data = get_plugin_data(__FILE__);
 			
 			$plugin_version = $plugin_data['Version'];
-			
-			
 			
 			
 			
@@ -517,7 +512,7 @@
 			';
 		}
 		
-		private function SaveAJAX() {
+		public function SaveAJAX() {
 			
 			$nonce = isset($_POST['nonce']) ? sanitize_text_field(wp_unslash($_POST['nonce'])) : '';
 			$nonce_verified = wp_verify_nonce($nonce, $this->NONCE_ADMIN);
@@ -647,6 +642,32 @@
 			
 			return ($return_data);
 		}
+		
+
+
+
+		public static function GetReferringURL() {
+			$referring_url = ''; 
+			
+			if (isset($_SERVER['HTTP_REFERER'])) {
+				$referring_url = sanitize_text_field(wp_unslash($_SERVER['HTTP_REFERER']));
+			}
+			
+			return ($referring_url);
+		}
+
+		public static function GetCurrentURL() {
+			$protocol = is_ssl() ? 'https://' : 'http://';
+			$host = isset($_SERVER['HTTP_HOST']) ? sanitize_text_field(wp_unslash($_SERVER['HTTP_HOST'])) : '';
+			$uri = isset($_SERVER['REQUEST_URI']) ? sanitize_text_field(wp_unslash($_SERVER['REQUEST_URI'])) : '';
+
+			return esc_url_raw($protocol . $host . $uri);
+		}
+	
+		
+		
+		
+		
 		
 	}
 
@@ -806,31 +827,46 @@
 
 // Global hooks
 
-add_action('init', 'UWPLT_SetLandingInfo');
+
 function UWPLT_SetLandingInfo() {
 	global $UWPLT_COOKIE;
-	global $UWPLT_SHORTCODE;
+	
+	
+	// Exclude ADMIN pages
+	if (function_exists('is_admin') && is_admin()) {
+		return;
+	}
+	
+	// Exclude AJAX requests
+	if (defined('DOING_AJAX') && DOING_AJAX) {
+		return;
+	}
+	
+	// Exclude REST requests
+	if (defined('REST_REQUEST') && REST_REQUEST) {
+		return;
+	}
+	
+	// Exclude WP-CRON page requests
+	// phpcs:ignore WordPress.Security.NonceVerification.Recommended
+	if (isset($_GET['doing_wp_cron']) || (defined('DOING_CRON') && DOING_CRON)) {
+		return;
+	}
+	
+	
 
 	if (!isset($_COOKIE[$UWPLT_COOKIE])) {
 		
-		// Check if the user landed on an HTTP or HTTPS page URL
-		$protocol = 'http://';
-		if (
-				isset($_SERVER['HTTPS']) && ($_SERVER['HTTPS'] == 'on' || $_SERVER['HTTPS'] == 1) 
-			|| isset($_SERVER['HTTP_X_FORWARDED_PROTO']) && $_SERVER['HTTP_X_FORWARDED_PROTO'] == 'https'
-		) {
-			$protocol = 'https://';
-		}
-		
 		// Get the values to save
-		$original_ref = isset($_SERVER['HTTP_REFERER']) ? sanitize_text_field(wp_unslash($_SERVER['HTTP_REFERER'])) : ''; 
-		$landing_page = (isset($_SERVER['SERVER_NAME']) && isset($_SERVER['REQUEST_URI'])) ? $protocol . sanitize_text_field(wp_unslash($_SERVER["SERVER_NAME"])) . sanitize_text_field(wp_unslash($_SERVER["REQUEST_URI"])) : ''; 
+		$original_ref = UWPLT::GetReferringURL(); 
+		$landing_page = UWPLT::GetCurrentURL(); 
 		
 		
 		// Package the values into an array
-		$session = array();
-		$session['OriginalRef'] = $original_ref;
-		$session['LandingPage'] = $landing_page;
+		$session = array(
+			'OriginalRef' => $original_ref,
+			'LandingPage' => $landing_page,
+		);
 		
 		
 		// Save the values
@@ -839,19 +875,30 @@ function UWPLT_SetLandingInfo() {
 		
 		// Set the session cookie with the DB session key
 		if (!headers_sent()) {	// Only if no headers sent to avoid an error
-			if ($UWPLT_COOKIE != '') {
+			if ($session_key && ($UWPLT_COOKIE != '')) {
 				$_COOKIE[$UWPLT_COOKIE] = $session_key;
-				setcookie($UWPLT_COOKIE, $session_key, time() + (21600), "/"); // 21600 = 6 hours
+				
+				setcookie($UWPLT_COOKIE, $session_key, array(
+					'expires' => time() + 21600,	// 21600 = 6 hours
+					'path' => '/',
+					'secure' => true,      // only over HTTPS
+					'httponly' => true,    // inaccessible to JavaScript
+					'samesite' => 'Lax',
+				));
 			}
 		}
-		
 	}
+}
+
+add_action('init', 'UWPLT_SetShortcode');
+function UWPLT_SetShortcode() {
+	global $UWPLT_SHORTCODE;
+
 	
-	
-	// Elementor form
-	
+	// Email Shortcode
 	add_shortcode($UWPLT_SHORTCODE, 'UWPLT_Shortcode');
 }
+
 
 register_activation_hook(__FILE__, 'UWPLT_CreateSessionTable');
 function UWPLT_CreateSessionTable() {
@@ -879,7 +926,7 @@ function UWPLT_CreateSessionTable() {
 
 
 
-function UWPLT_Shortcode($atts) {
+function UWPLT_Shortcode($atts = array()) {
 	global $UWPLT_COOKIE;
 	
 	$user_IP = '';
@@ -1009,7 +1056,7 @@ function UWPLT_GetSessionRecord($key) {
 	
 	$record = $wpdb->get_row(
 		$wpdb->prepare(
-			"SELECT * FROM ".$table_name." WHERE session_key = %s", 
+			"SELECT * FROM ".esc_sql($table_name)." WHERE session_key = %s", 
 			$key
 		),
 		ARRAY_A
@@ -1037,7 +1084,7 @@ function UWPLT_CleanupSessionTable() {
 	// Delete all records that have expired
 	$current_time = time();
 	$wpdb->query(
-		$wpdb->prepare("DELETE FROM ".$table_name." WHERE session_expiry < %d", $current_time)
+		$wpdb->prepare("DELETE FROM ".esc_sql($table_name)." WHERE session_expiry < %d", $current_time)
 	);
 	
 }
