@@ -2,7 +2,7 @@
 /*
 	Plugin Name: Universal WP Lead Tracking
 	Description: Adds tracking info to outgoing emails from contact forms by using the [tracking-info] shortcode. The tracking info includes the Form Page URL, Original Referrer, Landing Page, User IP, Browser. Compatible with Contact Form 7, Gravity Forms, Ninja Forms, and Elementor PRO forms! 
-	Version: 1.0.8
+	Version: 1.0.9
 	Author: Inbound Horizons
 	Author URI: https://www.inboundhorizons.com/
 	Requires at least: 3.3
@@ -42,8 +42,17 @@
 			add_action('wp_ajax_UWPLT_SAVE', array($this, 'SaveAJAX'));
 			
 			
+			
+			
 			// Set landing information immediately (using priority 0 to ensure it runs first)
-			add_action('init', 'UWPLT_SetLandingInfo', 0);
+			add_action('init', array($this, 'UWPLT_SetLandingInfo'), 1);
+			
+			// Use JS to set tracking info if needed
+			add_action('wp_head', array($this, 'UWPLT_SetTrackingJS'));
+			//add_action('admin_head', array($this, 'UWPLT_SetTrackingJS'));	// For dev purposes
+			
+			add_action('wp_ajax_nopriv_UWPLT_SET_LANDING_INFO', array($this, 'AJAX_SetLandingInfo'));
+			//add_action('wp_ajax_UWPLT_SET_LANDING_INFO', array($this, 'AJAX_SetLandingInfo'));	// For dev purposes
 			
 		}
 		
@@ -645,6 +654,8 @@
 		
 
 
+		
+		
 
 		public static function GetReferringURL() {
 			$referring_url = ''; 
@@ -665,8 +676,139 @@
 		}
 	
 		
+		public function AJAX_SetLandingInfo() {
+			
+			$response_data = array();
+			
+			$nonce = isset($_POST['nonce']) ? sanitize_text_field(wp_unslash($_POST['nonce'])) : '';
+			$nonce_verified = wp_verify_nonce($nonce, $this->NONCE_ADMIN);
+			
+			if ($nonce_verified) {
+			
+				// Get the data
+				$referring_url = isset($_POST['referring_url']) ? sanitize_text_field(wp_unslash($_POST['referring_url'])) : '';
+				$current_url = isset($_POST['current_url']) ? sanitize_text_field(wp_unslash($_POST['current_url'])) : '';
+				
+				// Save the landing info
+				$session_key = $this->UWPLT_SaveLandingInfo($referring_url, $current_url);
+				
+				// Pass the session key to the response data
+				$response_data['session_key'] = $session_key;
+			}
+			
+			wp_send_json_success($response_data);
+		}
 		
 		
+		public function UWPLT_SetTrackingJS() {
+			global $UWPLT_COOKIE;
+		
+			$nonce = wp_create_nonce($this->NONCE_ADMIN);
+			
+			$js = '
+				
+				UWPLT_SetTrackingInfo();
+				
+				function UWPLT_SetTrackingInfo() {
+				
+					// If the cookie is not set then POST the landing info
+					if (!document.cookie.includes("'.esc_js($UWPLT_COOKIE).'")) {
+				
+						var data = new FormData();
+						data.append("action", "UWPLT_SET_LANDING_INFO");
+						data.append("nonce", "'.esc_js($nonce).'");
+						data.append("referring_url", document.referrer);
+						data.append("current_url", window.location.href);
+						
+						fetch("'.esc_js(admin_url('admin-ajax.php')).'", {
+							method: "POST",
+							body: data,
+						});
+					}
+				}
+				
+			';
+			
+			wp_register_script('uwplt-tracking', '', [], '', true);
+			wp_enqueue_script('uwplt-tracking');
+			wp_add_inline_script('uwplt-tracking', $js);
+			
+		}
+		
+		public function UWPLT_SetLandingInfo() {
+			global $UWPLT_COOKIE;
+			
+			
+			// Exclude ADMIN pages
+			if (function_exists('is_admin') && is_admin()) {
+				return;
+			}
+			
+			// Exclude AJAX requests
+			if (defined('DOING_AJAX') && DOING_AJAX) {
+				return;
+			}
+			
+			// Exclude REST requests
+			if (defined('REST_REQUEST') && REST_REQUEST) {
+				return;
+			}
+			
+			// Exclude WP-CRON page requests
+			// phpcs:ignore WordPress.Security.NonceVerification.Recommended
+			if (isset($_GET['doing_wp_cron']) || (defined('DOING_CRON') && DOING_CRON)) {
+				return;
+			}
+			
+			
+			// Get the values to save
+			$original_ref = UWPLT::GetReferringURL(); 
+			$landing_page = UWPLT::GetCurrentURL(); 
+		
+			// Save the landing info
+			$session_key = $this->UWPLT_SaveLandingInfo($original_ref, $landing_page);
+		}
+		
+		public function UWPLT_SaveLandingInfo($original_ref, $landing_page) {
+			global $UWPLT_COOKIE;
+			
+			$session_key = false;
+			
+			// Check if the cookie has already been set
+			if (!isset($_COOKIE[$UWPLT_COOKIE])) {
+				
+				// Package the values into an array
+				$session = array(
+					'OriginalRef' => $original_ref,
+					'LandingPage' => $landing_page,
+				);
+				
+				// Save the values
+				$session_key = UWPLT_InsertSession($session);
+				
+				// Set the session cookie with the DB session key
+				if (!headers_sent()) {	// Only if no headers sent to avoid an error
+					if ($session_key && ($UWPLT_COOKIE != '')) {
+						$_COOKIE[$UWPLT_COOKIE] = $session_key;
+						
+						setcookie($UWPLT_COOKIE, $session_key, array(
+							'expires' => time() + 21600,	// 21600 = 6 hours
+							'path' => '/',
+							'secure' => true,      // only over HTTPS
+							'httponly' => false,    // Ensure we can access with JS
+							'samesite' => 'Lax',
+						));
+					}
+				}
+				else {
+					//error_log("UWPLT: Unable to set cookie because headers already sent.");
+					//error_log("GetCurrentURL: ".$landing_page);
+					//error_log("GetReferringURL: ".$original_ref);
+				}
+			}
+			
+			return ($session_key);
+		}
 		
 		
 	}
@@ -827,68 +969,6 @@
 
 // Global hooks
 
-
-function UWPLT_SetLandingInfo() {
-	global $UWPLT_COOKIE;
-	
-	
-	// Exclude ADMIN pages
-	if (function_exists('is_admin') && is_admin()) {
-		return;
-	}
-	
-	// Exclude AJAX requests
-	if (defined('DOING_AJAX') && DOING_AJAX) {
-		return;
-	}
-	
-	// Exclude REST requests
-	if (defined('REST_REQUEST') && REST_REQUEST) {
-		return;
-	}
-	
-	// Exclude WP-CRON page requests
-	// phpcs:ignore WordPress.Security.NonceVerification.Recommended
-	if (isset($_GET['doing_wp_cron']) || (defined('DOING_CRON') && DOING_CRON)) {
-		return;
-	}
-	
-	
-
-	if (!isset($_COOKIE[$UWPLT_COOKIE])) {
-		
-		// Get the values to save
-		$original_ref = UWPLT::GetReferringURL(); 
-		$landing_page = UWPLT::GetCurrentURL(); 
-		
-		
-		// Package the values into an array
-		$session = array(
-			'OriginalRef' => $original_ref,
-			'LandingPage' => $landing_page,
-		);
-		
-		
-		// Save the values
-		$session_key = UWPLT_InsertSession($session);
-		
-		
-		// Set the session cookie with the DB session key
-		if (!headers_sent()) {	// Only if no headers sent to avoid an error
-			if ($session_key && ($UWPLT_COOKIE != '')) {
-				$_COOKIE[$UWPLT_COOKIE] = $session_key;
-				
-				setcookie($UWPLT_COOKIE, $session_key, array(
-					'expires' => time() + 21600,	// 21600 = 6 hours
-					'path' => '/',
-					'secure' => true,      // only over HTTPS
-					'httponly' => true,    // inaccessible to JavaScript
-					'samesite' => 'Lax',
-				));
-			}
-		}
-	}
-}
 
 add_action('init', 'UWPLT_SetShortcode');
 function UWPLT_SetShortcode() {

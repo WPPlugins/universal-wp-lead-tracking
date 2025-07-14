@@ -5,7 +5,7 @@ Requires at least: 3.3
 Requires PHP: 5.4
 License: MIT
 Tested up to: 6.8
-Stable tag: 1.0.8
+Stable tag: 1.0.9
 
 Adds lead tracking information to e-mails coming from Contact Form 7, Gravity Forms, Ninja Forms, or Elementor PRO form submissions. 
 
@@ -50,6 +50,9 @@ For more plugins, help, or information about this plugin please visit [www.inbou
 3. This is an example of the tracking information you will receive at the bottom of a response email when a user submits a form on your site.
 
 == Changelog ==
+
+= 1.0.9 - 2025-07-14 =
+* FIX: Added code to set tracking info by JS if not set via HTTP. Required for cached pages.
 
 = 1.0.8 - 2025-07-08 =
 * FIX: Landing URLs could sometimes be set to /wp-json/ or /wp-admin/admin-ajax.php which is incorrect. Added a check to exclude ADMIN pages, AJAX requests, REST requests, and WP-CRON requests.
