@@ -2,11 +2,11 @@
 /*
 	Plugin Name: Universal WP Lead Tracking
 	Description: Adds tracking info to outgoing emails from contact forms by using the [tracking-info] shortcode. The tracking info includes the Form Page URL, Original Referrer, Landing Page, User IP, Browser. Compatible with Contact Form 7, Gravity Forms, Ninja Forms, and Elementor PRO forms! 
-	Version: 1.0.9
+	Version: 1.0.15
 	Author: Inbound Horizons
 	Author URI: https://www.inboundhorizons.com/
-	Requires at least: 3.3
-	Requires PHP: 5.4
+	Requires at least: 4.5
+	Requires PHP: 7.4
 	License: MIT
 */
 
@@ -14,8 +14,11 @@
 		exit; // Exit if accessed directly. No script kiddy attacks!
 	}
 
-	$UWPLT_COOKIE = 'uwplt_cookie';
+	$UWPLT_COOKIE = 'uwplt_cookie';			// Legacy session cookie (read only, kept as a fallback)
+	$UWPLT_ATTR_COOKIE = 'uwplt_attr';		// Attribution cookie set by js/uwplt-attribution.js
 	$UWPLT_SHORTCODE = 'tracking-info';
+
+	define('UWPLT_VERSION', '1.0.15');		// Used as the script version for cache busting. Keep in sync with the "Version:" header above.
 
 
 	
@@ -24,6 +27,7 @@
 		private static $_instance = null;
 		
 		private $NONCE_ADMIN = 'uwplt-nonce-admin';
+		private $ATTRIBUTION_HANDLE = 'uwplt-attribution';
 	
 
 		public static function Instantiate() {
@@ -44,16 +48,42 @@
 			
 			
 			
-			// Set landing information immediately (using priority 0 to ensure it runs first)
-			add_action('init', array($this, 'UWPLT_SetLandingInfo'), 1);
-			
-			// Use JS to set tracking info if needed
-			add_action('wp_head', array($this, 'UWPLT_SetTrackingJS'));
-			//add_action('admin_head', array($this, 'UWPLT_SetTrackingJS'));	// For dev purposes
-			
-			add_action('wp_ajax_nopriv_UWPLT_SET_LANDING_INFO', array($this, 'AJAX_SetLandingInfo'));
-			//add_action('wp_ajax_UWPLT_SET_LANDING_INFO', array($this, 'AJAX_SetLandingInfo'));	// For dev purposes
-			
+
+
+			// Browser-side attribution capture (loads in <head>, no jQuery)
+			add_action('wp_enqueue_scripts', array($this, 'EnqueueAttributionScript'));
+
+			// Keep optimization plugins from deferring, delaying, combining or minifying it
+			add_filter('script_loader_tag', array($this, 'ExemptAttributionScript'), 10, 2);
+			add_filter('rocket_delay_js_exclusions', array($this, 'ExcludeFromRocketDelay'));
+
+		}
+
+		public function EnqueueAttributionScript() {
+			wp_enqueue_script(
+				$this->ATTRIBUTION_HANDLE,
+				plugin_dir_url(__FILE__).'js/uwplt-attribution.js',
+				array(),		// No dependencies (no jQuery)
+				UWPLT_VERSION,
+				false			// Load in <head> so it runs before the visitor can navigate away
+			);
+		}
+
+		public function ExemptAttributionScript($tag, $handle) {
+			if ($handle === $this->ATTRIBUTION_HANDLE) {
+				// data-cfasync: Cloudflare Rocket Loader. data-no-optimize: LiteSpeed, SG Optimizer, Autoptimize.
+				// data-no-defer: Perfmatters and similar.
+				$tag = str_replace('<script ', '<script data-cfasync="false" data-no-optimize="1" data-no-defer="1" ', $tag);
+			}
+			return $tag;
+		}
+
+		public function ExcludeFromRocketDelay($exclusions) {
+			if (!is_array($exclusions)) {
+				$exclusions = array();
+			}
+			$exclusions[] = 'universal-wp-lead-tracking/js/uwplt-attribution.js';
+			return $exclusions;
 		}
 		
 		public function BackendMenu() {
@@ -73,7 +103,6 @@
 		}
 		
 		public function BackendHTML() {
-			global $UWPLT_COOKIE;
 		
 		
 		
@@ -101,8 +130,6 @@
 			
 			// For the demo HTML
 			
-				$original_referrer = '';
-				$landing_page = '';
 				$contact_form_page_url = '';
 				$user_IP = '';
 				$user_country = '';
@@ -110,25 +137,7 @@
 				$proxy_country = '';
 				$browser = '';
 			
-				if (isset($_COOKIE[$UWPLT_COOKIE])) {	// If the session cookie is set...
-				
-					$session_key = sanitize_text_field(wp_unslash($_COOKIE[$UWPLT_COOKIE]));	// Sanitize the cookie before using it
-					$session_record = UWPLT_GetSessionRecord($session_key);
-					
-					if (is_array($session_record) && (isset($session_record['session_value']))) {	// If the record was actually set...
-						
-						$session = unserialize($session_record['session_value']);
-						
-						if (isset($session['OriginalRef']) && ($session['OriginalRef'] !== '')) {
-							$original_referrer = sanitize_text_field($session['OriginalRef']);
-						}
-						
-						if (isset($session['LandingPage']) && ($session['LandingPage'] !== '')) {
-							$landing_page = sanitize_text_field($session['LandingPage']);
-						}
-					}
-					
-				}
+				$summary = uwplt_attribution_summary(uwplt_get_attribution());
 		
 				if (isset($_SERVER["HTTP_REFERER"]) && ($_SERVER['HTTP_REFERER'] !== '')) {
 					$contact_form_page_url = sanitize_text_field(wp_unslash($_SERVER["HTTP_REFERER"]));
@@ -233,6 +242,21 @@
 											</li>
 											<li>
 												<b>Landing Page:</b> This is the page on your website that the user first came to from an outside source.
+											</li>
+											<li>
+												<b>Lead Source:</b> This is how the user first found your website, such as google_ads, organic, social, email, referral, or direct.
+											</li>
+											<li>
+												<b>Campaign:</b> This is the campaign name (utm_campaign) from the link the user first clicked, when there is one.
+											</li>
+											<li>
+												<b>Ad Click ID:</b> This is the ad click ID (such as a Google Ads gclid) from the first visit, when there is one.
+											</li>
+											<li>
+												<b>Most Recent Visit:</b> Only included when the user came back through a different source or page before sending the form.
+											</li>
+											<li>
+												<b>Most Recent Ad Click ID:</b> Only included when the most recent visit was an ad click with a different ad click ID than the first visit. Use this to credit the ad that led to the form.
 											</li>
 											<li>
 												<b>Contact Form Page URL:</b> This is the page on your website where the user filled out your form.
@@ -345,7 +369,7 @@
 										Original Referrer:
 									</th>
 									<td>
-										'.esc_html($original_referrer).'
+										'.esc_html($summary['came_from']).'
 									</td>
 								</tr>
 								<tr>
@@ -353,7 +377,47 @@
 										Landing Page:
 									</th>
 									<td>
-										'.esc_html($landing_page).'
+										'.esc_html($summary['landing']).'
+									</td>
+								</tr>
+								<tr>
+									<th scope="row">
+										Lead Source:
+									</th>
+									<td>
+										'.esc_html($summary['lead_source']).'
+									</td>
+								</tr>
+								<tr>
+									<th scope="row">
+										Campaign:
+									</th>
+									<td>
+										'.esc_html($summary['campaign']).'
+									</td>
+								</tr>
+								<tr>
+									<th scope="row">
+										Ad Click ID:
+									</th>
+									<td>
+										'.esc_html($summary['click_id']).'
+									</td>
+								</tr>
+								<tr>
+									<th scope="row">
+										Most Recent Visit:
+									</th>
+									<td>
+										'.esc_html($summary['most_recent']).'
+									</td>
+								</tr>
+								<tr>
+									<th scope="row">
+										Most Recent Ad Click ID:
+									</th>
+									<td>
+										'.esc_html($summary['most_recent_click_id']).'
 									</td>
 								</tr>
 								<tr>
@@ -631,7 +695,8 @@
 		}
 		
 		public static function GetRawIPData($ip_number, $csv) {
-			$return_data = array();
+			// Safe "unknown" result (same shape as a CSV row), returned if the database file is missing or unreadable
+			$return_data = array('', '', '', '');
 			
 			// IP Number Start
 			// IP Number End
@@ -639,7 +704,16 @@
 			// Nation
 			
 			$ip_data = array();
-			$file = fopen($csv, 'r');
+			// This only READS a CSV that ships with the plugin, one line at a time. WP_Filesystem has no streaming read
+			// and would load the whole 14-60 MB file into memory on every lookup.
+			// phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fopen -- read-only stream of a bundled file
+			$file = is_readable($csv) ? fopen($csv, 'r') : false;
+
+			// Without this, fgetcsv(false) is a fatal TypeError on PHP 8 and would break the whole form email
+			if ($file === false) {
+				return ($return_data);
+			}
+
 			while (($line = fgetcsv($file, 0, ",", '"', "\\")) !== FALSE) {
 				$return_data = $line;
 				
@@ -647,8 +721,9 @@
 					break;
 				}
 			}
+			// phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- closes the read-only stream opened above
 			fclose($file);
-			
+
 			return ($return_data);
 		}
 		
@@ -657,158 +732,6 @@
 		
 		
 
-		public static function GetReferringURL() {
-			$referring_url = ''; 
-			
-			if (isset($_SERVER['HTTP_REFERER'])) {
-				$referring_url = sanitize_text_field(wp_unslash($_SERVER['HTTP_REFERER']));
-			}
-			
-			return ($referring_url);
-		}
-
-		public static function GetCurrentURL() {
-			$protocol = is_ssl() ? 'https://' : 'http://';
-			$host = isset($_SERVER['HTTP_HOST']) ? sanitize_text_field(wp_unslash($_SERVER['HTTP_HOST'])) : '';
-			$uri = isset($_SERVER['REQUEST_URI']) ? sanitize_text_field(wp_unslash($_SERVER['REQUEST_URI'])) : '';
-
-			return esc_url_raw($protocol . $host . $uri);
-		}
-	
-		
-		public function AJAX_SetLandingInfo() {
-			
-			$response_data = array();
-			
-			$nonce = isset($_POST['nonce']) ? sanitize_text_field(wp_unslash($_POST['nonce'])) : '';
-			$nonce_verified = wp_verify_nonce($nonce, $this->NONCE_ADMIN);
-			
-			if ($nonce_verified) {
-			
-				// Get the data
-				$referring_url = isset($_POST['referring_url']) ? sanitize_text_field(wp_unslash($_POST['referring_url'])) : '';
-				$current_url = isset($_POST['current_url']) ? sanitize_text_field(wp_unslash($_POST['current_url'])) : '';
-				
-				// Save the landing info
-				$session_key = $this->UWPLT_SaveLandingInfo($referring_url, $current_url);
-				
-				// Pass the session key to the response data
-				$response_data['session_key'] = $session_key;
-			}
-			
-			wp_send_json_success($response_data);
-		}
-		
-		
-		public function UWPLT_SetTrackingJS() {
-			global $UWPLT_COOKIE;
-		
-			$nonce = wp_create_nonce($this->NONCE_ADMIN);
-			
-			$js = '
-				
-				UWPLT_SetTrackingInfo();
-				
-				function UWPLT_SetTrackingInfo() {
-				
-					// If the cookie is not set then POST the landing info
-					if (!document.cookie.includes("'.esc_js($UWPLT_COOKIE).'")) {
-				
-						var data = new FormData();
-						data.append("action", "UWPLT_SET_LANDING_INFO");
-						data.append("nonce", "'.esc_js($nonce).'");
-						data.append("referring_url", document.referrer);
-						data.append("current_url", window.location.href);
-						
-						fetch("'.esc_js(admin_url('admin-ajax.php')).'", {
-							method: "POST",
-							body: data,
-						});
-					}
-				}
-				
-			';
-			
-			wp_register_script('uwplt-tracking', '', [], '', true);
-			wp_enqueue_script('uwplt-tracking');
-			wp_add_inline_script('uwplt-tracking', $js);
-			
-		}
-		
-		public function UWPLT_SetLandingInfo() {
-			global $UWPLT_COOKIE;
-			
-			
-			// Exclude ADMIN pages
-			if (function_exists('is_admin') && is_admin()) {
-				return;
-			}
-			
-			// Exclude AJAX requests
-			if (defined('DOING_AJAX') && DOING_AJAX) {
-				return;
-			}
-			
-			// Exclude REST requests
-			if (defined('REST_REQUEST') && REST_REQUEST) {
-				return;
-			}
-			
-			// Exclude WP-CRON page requests
-			// phpcs:ignore WordPress.Security.NonceVerification.Recommended
-			if (isset($_GET['doing_wp_cron']) || (defined('DOING_CRON') && DOING_CRON)) {
-				return;
-			}
-			
-			
-			// Get the values to save
-			$original_ref = UWPLT::GetReferringURL(); 
-			$landing_page = UWPLT::GetCurrentURL(); 
-		
-			// Save the landing info
-			$session_key = $this->UWPLT_SaveLandingInfo($original_ref, $landing_page);
-		}
-		
-		public function UWPLT_SaveLandingInfo($original_ref, $landing_page) {
-			global $UWPLT_COOKIE;
-			
-			$session_key = false;
-			
-			// Check if the cookie has already been set
-			if (!isset($_COOKIE[$UWPLT_COOKIE])) {
-				
-				// Package the values into an array
-				$session = array(
-					'OriginalRef' => $original_ref,
-					'LandingPage' => $landing_page,
-				);
-				
-				// Save the values
-				$session_key = UWPLT_InsertSession($session);
-				
-				// Set the session cookie with the DB session key
-				if (!headers_sent()) {	// Only if no headers sent to avoid an error
-					if ($session_key && ($UWPLT_COOKIE != '')) {
-						$_COOKIE[$UWPLT_COOKIE] = $session_key;
-						
-						setcookie($UWPLT_COOKIE, $session_key, array(
-							'expires' => time() + 21600,	// 21600 = 6 hours
-							'path' => '/',
-							'secure' => true,      // only over HTTPS
-							'httponly' => false,    // Ensure we can access with JS
-							'samesite' => 'Lax',
-						));
-					}
-				}
-				else {
-					//error_log("UWPLT: Unable to set cookie because headers already sent.");
-					//error_log("GetCurrentURL: ".$landing_page);
-					//error_log("GetReferringURL: ".$original_ref);
-				}
-			}
-			
-			return ($session_key);
-		}
 		
 		
 	}
@@ -911,6 +834,13 @@
 			';
 			
 		
+		// The Elementor PRO, Gravity Forms and Ninja Forms listeners below all need jQuery. This script does not depend on it,
+		// so on a page without jQuery skip them quietly instead of throwing an error that would stop the rest of this script.
+			$js .= '
+				if (typeof jQuery === "function") {
+			';
+
+
 		// Elementor PRO form
 		//	https://elementor.com/help/form-widget-faq/
 		//	https://trackingchef.com/google-tag-manager/bulletproof-elementor-form-tracking-with-gtm/
@@ -943,12 +873,17 @@
 					});
 				});
 			';
-	
+
+			// End of the jQuery-only listeners
+			$js .= '
+				}
+			';
+
 		
 		if ($js_code != '') {
 			$script = $js;
 			
-			wp_register_script('universal-wp-lead-tracking-script', '', [], '', true);
+			wp_register_script('universal-wp-lead-tracking-script', '', [], UWPLT_VERSION, true);
 			wp_enqueue_script('universal-wp-lead-tracking-script');
 			wp_add_inline_script('universal-wp-lead-tracking-script', $script);
 		}
@@ -1007,7 +942,6 @@ function UWPLT_CreateSessionTable() {
 
 
 function UWPLT_Shortcode($atts = array()) {
-	global $UWPLT_COOKIE;
 	
 	$user_IP = '';
 	$user_country = '';
@@ -1030,28 +964,23 @@ function UWPLT_Shortcode($atts = array()) {
 
 
 	
-	if (isset($_COOKIE[$UWPLT_COOKIE])) {	// If the session cookie is set...
+	$summary = uwplt_attribution_summary(uwplt_get_attribution());
+	$isHTML = (bool) $args['html'];
 	
+	$labels = array(
+		'came_from' => "The user came to your website from: ",
+		'landing' => "The user's landing page on your website: ",
+		'lead_source' => "Lead source: ",
+		'campaign' => "Campaign: ",
+		'click_id' => "Ad click ID: ",
+		'most_recent' => "Most recent visit: ",
+		'most_recent_click_id' => "Most recent ad click ID: ",
+	);
 	
-		$session_key = sanitize_text_field(wp_unslash($_COOKIE[$UWPLT_COOKIE]));	// Sanitize the cookie before using it
-		$session_record = UWPLT_GetSessionRecord($session_key);
-		
-		if (is_array($session_record) && (isset($session_record['session_value']))) {	// If the record was actually set...
-			
-			$session = unserialize($session_record['session_value']);
-			
-
-		
-			if (isset($session['OriginalRef']) && ($session['OriginalRef'] !== '')) {
-				$trackingInfo .= "The user came to your website from: " . sanitize_text_field($session['OriginalRef']) . $lineBreak;
-			}
-			
-			if (isset($session['LandingPage']) && ($session['LandingPage'] !== '')) {
-				$trackingInfo .= "The user's landing page on your website: " . sanitize_text_field($session['LandingPage']) . $lineBreak;
-			}
+	foreach ($labels as $key => $label) {
+		if ($summary[$key] !== '') {
+			$trackingInfo .= $label . uwplt_email_value($summary[$key], $isHTML) . $lineBreak;
 		}
-		
-	
 	}
 	
 	
@@ -1089,45 +1018,79 @@ function UWPLT_Shortcode($atts = array()) {
 }
 
 
-function UWPLT_InsertSession($value = array(), $expires = 86400) {	// (86400 = 1 day)
-	global $wpdb;
+// Escape a value for the HTML version of the email. Plaintext emails are left as is.
+function uwplt_email_value($value, $html) {
+	return $html ? esc_html($value) : $value;
+}
+
+// "organic (google)", "google_ads", "direct"...
+function uwplt_describe_source($touch) {
+	$channel = $touch['channel'];
+	$source = $touch['source'];
 	
-	
-	UWPLT_CleanupSessionTable();	// Clean up the table by removing old records
-	
-	// Get a unique session key that is not in the DB
-	$key = '';
-	$duplicate_key = true;
-	while ($duplicate_key) {
-		$key = UWPLT_GenerateSessionKey();
-		$record = UWPLT_GetSessionRecord($key);
-		
-		if (!is_array($record) || empty($record)) {
-			$duplicate_key = false;
+	if ($channel === '') {
+		return $source;
+	}
+	if (($source === '') || ($source === $channel)) {
+		return $channel;
+	}
+	return $channel . ' (' . $source . ')';
+}
+
+function uwplt_touches_differ($a, $b) {
+	foreach (array('channel', 'source', 'landing', 'referrer', 'campaign', 'click_id') as $field) {
+		if ($a[$field] !== $b[$field]) {
+			return true;
 		}
 	}
-	
-	
-	
-	
-	$table = 'track_sessions';
-	$table_name = $wpdb->prefix . $table;
-	
-	$wpdb->insert($table_name, 
-		array(
-			'session_key' => $key,
-			'session_value' => serialize($value),		// Serialize the data
-			'session_expiry' => (time() + $expires),	// Set the expiration time as right NOW + expiration seconds
-		),
-		array(
-			'%s',
-			'%s',
-			'%d',
-		)
+	return false;
+}
+
+// The attribution lines shared by the email shortcode and the admin page example.
+// Every key is always set; an empty string means "nothing to show".
+function uwplt_attribution_summary($attribution) {
+	$summary = array(
+		'came_from' => '',
+		'landing' => '',
+		'lead_source' => '',
+		'campaign' => '',
+		'click_id' => '',
+		'most_recent' => '',
+		'most_recent_click_id' => '',
 	);
 	
-	return ($key);
+	if (!is_array($attribution)) {
+		return $summary;
+	}
+	
+	$first = $attribution['first'];
+	$last = $attribution['last'];
+	
+	// Where the user came from. Falls back to the source name (e.g. newsletter, google_ads) when there is no referrer URL.
+	$summary['came_from'] = ($first['referrer'] !== '') ? $first['referrer'] : $first['source'];
+	$summary['landing'] = $first['landing'];
+	$summary['lead_source'] = uwplt_describe_source($first);
+	$summary['campaign'] = $first['campaign'];
+	$summary['click_id'] = $first['click_id'];
+	
+	// Only when the visitor came back through a different source or page
+	if (uwplt_touches_differ($first, $last)) {
+		$recent = uwplt_describe_source($last);
+		if ($last['landing'] !== '') {
+			$recent .= (($recent !== '') ? ' - ' : '') . $last['landing'];
+		}
+		$summary['most_recent'] = $recent;
+	}
+
+	// The click ID of the visit that converted, when it is not the click ID already shown for the first visit.
+	// Kept as its own field so it survives even if the landing URL was truncated.
+	if (($last['click_id'] !== '') && ($last['click_id'] !== $first['click_id'])) {
+		$summary['most_recent_click_id'] = $last['click_id'];
+	}
+	
+	return $summary;
 }
+
 
 function UWPLT_GetSessionRecord($key) {
 	global $wpdb;
@@ -1145,28 +1108,109 @@ function UWPLT_GetSessionRecord($key) {
 	return ($record);
 }
 
-function UWPLT_GenerateSessionKey($count = 32) {
-	$chars = array_merge(range('A', 'Z'), range('a', 'z'), range(0, 9));	// Get an array of all letters and numbers
-	
-	$key = '';
-	for ($i = 0; $i < $count; $i++) {
-		$key .= $chars[array_rand($chars)];
+
+/**
+ * Get the visitor's attribution.
+ *
+ * Reads the uwplt_attr cookie set by js/uwplt-attribution.js. If that cookie is not
+ * present, falls back to the legacy uwplt_cookie session so leads right after the
+ * upgrade still carry data.
+ *
+ * @return array|null array('first' => touch, 'last' => touch), or null if nothing is known.
+ * 	A touch is array('time', 'landing', 'referrer', 'channel', 'source', 'campaign', 'term', 'content', 'click_id').
+ */
+function uwplt_get_attribution() {
+	global $UWPLT_ATTR_COOKIE, $UWPLT_COOKIE;
+
+	// New cookie
+	if (isset($_COOKIE[$UWPLT_ATTR_COOKIE]) && is_string($_COOKIE[$UWPLT_ATTR_COOKIE])) {
+
+		// The cookie is JSON, so it cannot be run through sanitize_text_field() as a whole (that would break the JSON and
+		// strip the %-encoding from the URLs inside). It is decoded first, then EVERY field is sanitized in uwplt_sanitize_touch().
+		// phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- sanitized field by field in uwplt_sanitize_touch()
+		$data = json_decode(wp_unslash($_COOKIE[$UWPLT_ATTR_COOKIE]), true);	// WordPress slashes $_COOKIE
+
+		if (is_array($data)) {
+			$first = uwplt_sanitize_touch(isset($data['first']) ? $data['first'] : array());
+			$last = uwplt_sanitize_touch(isset($data['last']) ? $data['last'] : array());
+
+			if (empty($first)) {
+				$first = $last;
+			}
+			if (empty($last)) {
+				$last = $first;
+			}
+
+			if (!empty($first)) {
+				return array('first' => $first, 'last' => $last);
+			}
+		}
 	}
-	
-	return ($key);
+
+	// Legacy session cookie
+	if (isset($_COOKIE[$UWPLT_COOKIE]) && is_string($_COOKIE[$UWPLT_COOKIE])) {
+
+		$session_key = sanitize_text_field(wp_unslash($_COOKIE[$UWPLT_COOKIE]));
+		$session_record = UWPLT_GetSessionRecord($session_key);
+
+		if (is_array($session_record) && isset($session_record['session_value'])) {
+			$session = unserialize($session_record['session_value']);
+
+			if (is_array($session)) {
+				$touch = uwplt_sanitize_touch(array(
+					'referrer' => isset($session['OriginalRef']) ? $session['OriginalRef'] : '',
+					'landing' => isset($session['LandingPage']) ? $session['LandingPage'] : '',
+				));
+
+				if (!empty($touch)) {
+					return array('first' => $touch, 'last' => $touch);
+				}
+			}
+		}
+	}
+
+	return null;
 }
 
-function UWPLT_CleanupSessionTable() {
-	global $wpdb;
-	
-	$table_name = $wpdb->prefix . 'track_sessions';
-	
-	// Delete all records that have expired
-	$current_time = time();
-	$wpdb->query(
-		$wpdb->prepare("DELETE FROM ".esc_sql($table_name)." WHERE session_expiry < %d", $current_time)
-	);
-	
+/**
+ * Sanitize one touch from the cookie. The cookie is user-controlled, so nothing in it is trusted.
+ *
+ * @return array The sanitized touch, or an empty array if it has no usable data.
+ */
+function uwplt_sanitize_touch($touch) {
+
+	if (!is_array($touch)) {
+		return array();
+	}
+
+	// Must match the channel names used by the IBH Hub
+	$channels = array('google_ads', 'microsoft_ads', 'facebook', 'social', 'paid', 'organic', 'email', 'referral', 'campaign', 'direct');
+
+	$fields = array('landing', 'referrer', 'source', 'campaign', 'term', 'content', 'click_id');
+	$clean = array();
+
+	foreach ($fields as $field) {
+		$value = (isset($touch[$field]) && is_string($touch[$field])) ? $touch[$field] : '';
+
+		if (($field === 'landing') || ($field === 'referrer')) {
+			$clean[$field] = esc_url_raw($value);				// sanitize_text_field would strip %-encoding from URLs
+		}
+		else {
+			$clean[$field] = sanitize_text_field($value);
+		}
+	}
+
+	$channel = (isset($touch['channel']) && is_string($touch['channel'])) ? $touch['channel'] : '';
+	$clean['channel'] = in_array($channel, $channels, true) ? $channel : '';
+
+	$clean['time'] = (isset($touch['t']) && is_numeric($touch['t'])) ? (int) floor($touch['t'] / 1000) : 0;	// JS sends milliseconds
+
+	// Nothing usable
+	if (($clean['landing'] === '') && ($clean['referrer'] === '') && ($clean['channel'] === '') && ($clean['source'] === '')) {
+		return array();
+	}
+
+	return $clean;
 }
 
 
