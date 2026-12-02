@@ -5,9 +5,9 @@ Requires at least: 4.5
 Requires PHP: 7.4
 License: MIT
 Tested up to: 7.1
-Stable tag: 1.0.15
+Stable tag: 1.0.16
 
-Adds lead tracking information to e-mails coming from Contact Form 7, Gravity Forms, Ninja Forms, or Elementor PRO form submissions. 
+Adds lead tracking information to e-mails coming from Contact Form 7, Gravity Forms, Ninja Forms, or Elementor PRO form submissions. Form submission events (Google Analytics and Microsoft Ads) are also supported for WPForms.
 
 == Description ==
 
@@ -75,6 +75,11 @@ Some browsers, extensions, and privacy settings remove tracking parameters such 
 3. This is an example of the tracking information you will receive at the bottom of a response email when a user submits a form on your site.
 
 == Changelog ==
+
+= 1.0.16 - 2026-12-02 =
+* ADD: New "Microsoft Ads Form Submission Event" setting. When enabled, a form submission sends an event to the Microsoft Ads (UET) tag, for use with a Microsoft Ads conversion goal. Off by default.
+* ADD: Optional "Microsoft Ads Event Name" (for example submit_lead_form). If left blank, the Custom Event Name is used, same as Google.
+* ADD: Form submission tracking events now also fire for WPForms (AJAX-submitted forms).
 
 = 1.0.15 - 2026-09-30 =
 * FIX: The Original Referrer and Landing Page are now captured in the visitor's browser when they arrive, so they are accurate on sites that use page caching. Previously the site itself could be recorded as the referrer.

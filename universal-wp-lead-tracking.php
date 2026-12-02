@@ -1,8 +1,8 @@
 <?php
 /*
 	Plugin Name: Universal WP Lead Tracking
-	Description: Adds tracking info to outgoing emails from contact forms by using the [tracking-info] shortcode. The tracking info includes the Form Page URL, Original Referrer, Landing Page, User IP, Browser. Compatible with Contact Form 7, Gravity Forms, Ninja Forms, and Elementor PRO forms! 
-	Version: 1.0.15
+	Description: Adds tracking info to outgoing emails from contact forms by using the [tracking-info] shortcode. The tracking info includes the Form Page URL, Original Referrer, Landing Page, User IP, Browser. Compatible with Contact Form 7, Gravity Forms, Ninja Forms, WPForms, and Elementor PRO forms!
+	Version: 1.0.16
 	Author: Inbound Horizons
 	Author URI: https://www.inboundhorizons.com/
 	Requires at least: 4.5
@@ -18,7 +18,7 @@
 	$UWPLT_ATTR_COOKIE = 'uwplt_attr';		// Attribution cookie set by js/uwplt-attribution.js
 	$UWPLT_SHORTCODE = 'tracking-info';
 
-	define('UWPLT_VERSION', '1.0.15');		// Used as the script version for cache busting. Keep in sync with the "Version:" header above.
+	define('UWPLT_VERSION', '1.0.16');		// Used as the script version for cache busting. Keep in sync with the "Version:" header above.
 
 
 	
@@ -110,10 +110,13 @@
 			
 			$uwplt_ga = get_option('uwplt_ga', false);
 			$uwplt_gtag = get_option('uwplt_gtag', false);
+			$uwplt_uet = get_option('uwplt_uet', false);
 			$uwplt_custom_event_name = get_option('uwplt_custom_event_name', '');
-			
+			$uwplt_uet_event_name = get_option('uwplt_uet_event_name', '');
+
 			$uwplt_ga_checked = ($uwplt_ga) ? 'checked' : '';
 			$uwplt_gtag_checked = ($uwplt_gtag) ? 'checked' : '';
+			$uwplt_uet_checked = ($uwplt_uet) ? 'checked' : '';
 			
 			
 			// ga("send", "event", "Contact Form", "submit");
@@ -212,7 +215,8 @@
 							Compatible with 
 							<a href="https://contactform7.com/" target="_blank">Contact Form 7</a>, 
 							<a href="https://www.gravityforms.com/" target="_blank">Gravity Forms</a>, 
-							<a href="https://ninjaforms.com/" target="_blank">Ninja Forms</a>, 
+							<a href="https://ninjaforms.com/" target="_blank">Ninja Forms</a>,
+							<a href="https://wpforms.com/" target="_blank">WPForms</a>,
 							and <a href="https://elementor.com/" target="_blank">Elementor PRO forms</a>!
 							
 							<i>
@@ -322,7 +326,28 @@
 											<input id="uwplt_ga" type="checkbox" value="1" '.esc_attr($uwplt_ga_checked).' />
 											Trigger a GA form submission event when your form is submitted. (Universal)
 											<p class="description">ga("send", "event", "Contact Form", "submit");</p>
-										</label>										
+										</label>
+									</td>
+								</tr>
+								<tr>
+									<th scope="row">
+										Microsoft Ads Form Submission Event
+									</th>
+									<td>
+										<label>
+											<input id="uwplt_uet" type="checkbox" value="1" '.esc_attr($uwplt_uet_checked).' />
+											Trigger a Microsoft Ads (UET) form submission event when your form is submitted.
+											<p class="description">uetq.push("event", "your_event_name", {}); &mdash; matches a Microsoft Ads conversion goal using that event action. Uses the Custom Event Name below unless you enter a Microsoft Ads Event Name.</p>
+										</label>
+									</td>
+								</tr>
+								<tr>
+									<th scope="row">
+										Microsoft Ads Event Name
+									</th>
+									<td>
+										<input type="text" id="uwplt_uet_event_name" value="'.esc_attr($uwplt_uet_event_name).'" onkeypress="return event.key != \' \'" class="regular-text" />
+										<p class="description">Optional. Leave blank to use the Custom Event Name below (shared with Google). Example: submit_lead_form</p>
 									</td>
 								</tr>
 								<tr>
@@ -532,7 +557,9 @@
 									"nonce": jQuery("#uwplt_nonce").val(),
 									"uwplt_ga": (jQuery("#uwplt_ga").is(":checked") ? 1 : 0),
 									"uwplt_gtag": (jQuery("#uwplt_gtag").is(":checked") ? 1 : 0),
+									"uwplt_uet": (jQuery("#uwplt_uet").is(":checked") ? 1 : 0),
 									"uwplt_custom_event_name": jQuery("#uwplt_custom_event_name").val(),
+									"uwplt_uet_event_name": jQuery("#uwplt_uet_event_name").val(),
 								}, 
 								function(response) {
 									if (response && response.ok) {
@@ -595,11 +622,15 @@
 			if ($nonce_verified) {
 				$uwplt_ga = isset($_POST['uwplt_ga']) ? boolval(wp_unslash($_POST['uwplt_ga'])) : false;
 				$uwplt_gtag = isset($_POST['uwplt_gtag']) ? boolval(wp_unslash($_POST['uwplt_gtag'])) : false;
+				$uwplt_uet = isset($_POST['uwplt_uet']) ? boolval(wp_unslash($_POST['uwplt_uet'])) : false;
 				$uwplt_custom_event_name = isset($_POST['uwplt_custom_event_name']) ? sanitize_text_field(wp_unslash($_POST['uwplt_custom_event_name'])) : '';
+				$uwplt_uet_event_name = isset($_POST['uwplt_uet_event_name']) ? sanitize_text_field(wp_unslash($_POST['uwplt_uet_event_name'])) : '';
 				
 				update_option('uwplt_ga', $uwplt_ga);
 				update_option('uwplt_gtag', $uwplt_gtag);
+				update_option('uwplt_uet', $uwplt_uet);
 				update_option('uwplt_custom_event_name', $uwplt_custom_event_name);
+				update_option('uwplt_uet_event_name', $uwplt_uet_event_name);
 				
 			}
 			
@@ -797,8 +828,9 @@
 		
 		$uwplt_ga = get_option('uwplt_ga', false);		// ga("send", "event", "Contact Form", "submit");
 		$uwplt_gtag = get_option('uwplt_gtag', false);	// gtag("event", "submit", {"event_category": "Contact Form"});
+		$uwplt_uet = get_option('uwplt_uet', false);	// uetq.push("event", "<event name>", {});  (Microsoft Ads)
 		$uwplt_custom_event_name = get_option('uwplt_custom_event_name', 'submit');
-		
+
 		if ($uwplt_ga) {
 			$js_code .= '
 				if (typeof ga === "function") {	// Prevent errors if ga() not loaded...
@@ -819,6 +851,19 @@
 		
 		
 		
+		if ($uwplt_uet) {
+			// Event name: the Microsoft-specific name if set, otherwise the shared Custom Event Name, otherwise "submit".
+			$uwplt_uet_event_name = trim(get_option('uwplt_uet_event_name', ''));
+			if ($uwplt_uet_event_name === '') $uwplt_uet_event_name = trim($uwplt_custom_event_name);
+			if ($uwplt_uet_event_name === '') $uwplt_uet_event_name = 'submit';
+			// Queue the event even if the UET tag has not loaded yet; the UET tag processes the queue when it loads.
+			$js_code .= '
+				window.uetq = window.uetq || [];
+				window.uetq.push("event", "'.esc_js($uwplt_uet_event_name).'", {});
+			';
+		}
+
+
 		// Global function
 			$js .= '
 				function uwplt_form_submit() {
@@ -834,7 +879,7 @@
 			';
 			
 		
-		// The Elementor PRO, Gravity Forms and Ninja Forms listeners below all need jQuery. This script does not depend on it,
+		// The Elementor PRO, Gravity Forms, WPForms and Ninja Forms listeners below all need jQuery. This script does not depend on it,
 		// so on a page without jQuery skip them quietly instead of throwing an error that would stop the rest of this script.
 			$js .= '
 				if (typeof jQuery === "function") {
@@ -861,6 +906,14 @@
 			';
 			
 			
+		// WPForms (AJAX submit; triggers a jQuery event on the form that bubbles to document)
+		//	https://wpforms.com/developers/wpformsajaxsubmitsuccess/
+		// 	NOTE: This MUST use a jQuery listener and NOT a vanilla JS listener because the event is triggered with jQuery.
+			$js .= '
+				jQuery(document).on("wpformsAjaxSubmitSuccess", uwplt_form_submit);
+			';
+
+
 		// Ninja Forms
 		//	https://ninjaforms.com/blog/event-tracking-for-ninja-forms-no-plugin/
 		// 	https://www.chrisains.com/seo/tracking-ninja-form-submissions-with-google-analytics-jquery/
