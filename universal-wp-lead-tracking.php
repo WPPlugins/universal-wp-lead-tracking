@@ -2,7 +2,7 @@
 /*
 	Plugin Name: Universal WP Lead Tracking
 	Description: Adds tracking info to outgoing emails from contact forms by using the [tracking-info] shortcode. The tracking info includes the Form Page URL, Original Referrer, Landing Page, User IP, Browser. Compatible with Contact Form 7, Gravity Forms, Ninja Forms, WPForms, and Elementor PRO forms!
-	Version: 1.0.16
+	Version: 1.0.17
 	Author: Inbound Horizons
 	Author URI: https://www.inboundhorizons.com/
 	Requires at least: 4.5
@@ -18,7 +18,7 @@
 	$UWPLT_ATTR_COOKIE = 'uwplt_attr';		// Attribution cookie set by js/uwplt-attribution.js
 	$UWPLT_SHORTCODE = 'tracking-info';
 
-	define('UWPLT_VERSION', '1.0.16');		// Used as the script version for cache busting. Keep in sync with the "Version:" header above.
+	define('UWPLT_VERSION', '1.0.17');		// Used as the script version for cache busting. Keep in sync with the "Version:" header above.
 
 
 	

@@ -5,13 +5,13 @@ Requires at least: 4.5
 Requires PHP: 7.4
 License: MIT
 Tested up to: 7.1
-Stable tag: 1.0.16
+Stable tag: 1.0.17
 
-Adds lead tracking information to e-mails coming from Contact Form 7, Gravity Forms, Ninja Forms, or Elementor PRO form submissions. Form submission events (Google Analytics and Microsoft Ads) are also supported for WPForms.
+Adds lead tracking information to e-mails coming from Contact Form 7, Gravity Forms, Ninja Forms, or Elementor PRO form submissions.
 
 == Description ==
 
-Universal WP Lead Tracking gives you important information about users from contact form submissions on your Wordpress site and allows you to instantly set up Google Analytics events to send conversion data when someone submits a form on your website.
+Universal WP Lead Tracking gives you important information about users from contact form submissions on your Wordpress site and allows you to instantly set up Google Analytics events to send conversion data when someone submits a form on your website. Form submission events for Google Analytics and Microsoft Ads (UET) also work with WPForms.
 
 When you receive an e-mail from a contact form on your website, you will instantly see data on a user's landing page on your site, the page that they filled out the contact form on, the referring source that sent them to your website, their location IP (country-level) and browser/platform used. 
 
@@ -75,6 +75,9 @@ Some browsers, extensions, and privacy settings remove tracking parameters such 
 3. This is an example of the tracking information you will receive at the bottom of a response email when a user submits a form on your site.
 
 == Changelog ==
+
+= 1.0.17 - 2026-12-02 =
+* FIX: Shortened the readme short description so WordPress.org no longer truncates it. No functional changes.
 
 = 1.0.16 - 2026-12-02 =
 * ADD: New "Microsoft Ads Form Submission Event" setting. When enabled, a form submission sends an event to the Microsoft Ads (UET) tag, for use with a Microsoft Ads conversion goal. Off by default.
